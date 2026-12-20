@@ -1,0 +1,8 @@
+bin/
+obj/
+refs/
+*.dll
+*.pdb
+.dotnet/
+.dotnet-home/
+.nuget/

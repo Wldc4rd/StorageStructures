@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- step 2a: checks the pure display index (no Unity, no game DLLs). Not part of the mod build. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/Logic/StoreView.cs;../src/Logic/ItemDetail.cs;DetailTests.cs;../src/Logic/Deposit.cs;../src/Logic/Rules.cs;../src/Logic/DevGate.cs;../src/Logic/SmallRules.cs;../src/Logic/Toughness.cs;../src/Logic/Layout.cs;../src/Logic/StackPlan.cs;../src/Logic/CompatRules.cs;../src/Logic/Names.cs;../src/Logic/DataVersion.cs;../src/Logic/LoadReport.cs;../src/Logic/ItemBytes.cs;../src/Logic/Journal.cs;../src/Logic/RestoreRules.cs;../src/Logic/CratePlan.cs;../src/Logic/DoorRules.cs;../src/ItemKeys.cs;ItemTests.cs;LogicTests.cs;FixTests.cs;ToughTests.cs;LayoutTests.cs;FreezeTests.cs;ResilienceTests.cs;JournalTests.cs;CrateTests.cs;DoorTests.cs;EvacuateTests.cs;AdminPanelTests.cs;../src/Logic/EvacuateRules.cs;../src/Logic/AdminPanel.cs;../src/Display/ItemFacts.cs;../src/Display/SectionTable.cs;../src/Display/DefaultSections.cs;../src/Display/DisplayIndex.cs;../src/Display/ShelfPlan.cs;../src/Logic/ShelfLayout.cs;ShelfTests.cs;UnitTests.cs;UnitPlanTests.cs;../src/Logic/UnitTypes.cs;../src/Display/UnitPlan.cs;Program.cs;../src/Logic/IconRules.cs;IconTests.cs;RecycleTests.cs;../src/Logic/RecycleRules.cs;../src/Logic/ShownOrient.cs;OrientTests.cs;../src/Logic/CabinetMap.cs;CabinetTests.cs;../src/Logic/StorehouseAccepts.cs;CabinetBridgeTests.cs;../src/Logic/CabinetFamilies.cs;CabinetFamilyTests.cs;../src/Logic/CabinetArrange.cs;CabinetUnitTests.cs;CabinetPlanTests.cs;../src/Display/ContentsCheck.cs;PerfTests.cs;RackTests.cs;../src/Logic/CellPick.cs;../src/Display/PickTableBuild.cs;PickTests.cs;../src/Logic/GableMounts.cs;../src/Logic/RafterPlan.cs;ExtrasTests.cs;../src/Logic/HookPlan.cs" />
+  </ItemGroup>
+  <ItemGroup><PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" /></ItemGroup>
+  <!-- 0.5.0: ItemTests checks ItemKeys against the real ItemDrop.ItemData (game assembly, read-only refs/). -->
+  <ItemGroup>
+    <Reference Include="assembly_valheim"><HintPath>../refs/assembly_valheim.dll</HintPath></Reference>
+    <Reference Include="assembly_utils"><HintPath>../refs/assembly_utils.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>../refs/UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Reference Include="UnityEngine"><HintPath>../refs/UnityEngine.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in Storage Structures does not work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Your items matter most: if items are missing, say so in the title.
+        Please do not paste passwords, server addresses or Steam ids.
+  - type: input
+    id: mod_version
+    attributes:
+      label: Storage Structures version
+      description: Shown in your mod manager, and in the log line "Storage Structures x.y.z".
+      placeholder: 0.9.3
+    validations:
+      required: true
+  - type: input
+    id: game_version
+    attributes:
+      label: Valheim version
+      placeholder: 1.0.32
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Dedicated server (I am a player)
+        - Dedicated server (I am the admin)
+        - A game hosted by a player
+        - Single player
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Which building (shed, storehouse, warehouse), what you did, what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: Attach `BepInEx/LogOutput.log` from the game folder (and from the server, if you run it). Drag the file into this box.
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods
+      description: A mod list or a profile code from your mod manager. Storage, inventory and UI mods matter most.

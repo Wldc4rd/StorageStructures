@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using StorageStructures.Display;
+
+static class Program
+{
+    static int fails;
+    static void Check(bool ok, string what) { System.Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+
+    static ItemFacts F(string prefab, string type, int stack = 1, int q = 1, int variant = 0, string skill = "None", string ammo = "", params string[] tags)
+    {
+        var f = new ItemFacts { Prefab = prefab, Token = "$item_" + (prefab ?? "x").ToLowerInvariant(), Type = type, Stack = stack, Quality = q, Variant = variant, Skill = skill, Ammo = ammo };
+        foreach (var t in tags) f.Tags.Add(t);
+        return f;
+    }
+
+    static int Main()
+    {
+        var table = SectionTable.Default();
+        var idx = new DisplayIndex(table);
+        var items = new List<ItemFacts>();
+        // 100 bronze spears of different quality / crafter / durability: one model.
+        for (int i = 0; i < 100; i++) items.Add(F("SpearBronze", "OneHandedWeapon", 1, 1 + i % 4, 0, "Spears"));
+        items.Add(F("ShieldWood", "Shield", 1, 1, 2)); items.Add(F("ShieldWood", "Shield", 1, 3, 2)); items.Add(F("ShieldWood", "Shield", 1, 1, 0));
+        items.Add(F("ArrowWood", "Ammo", 100, ammo: "$ammo_arrows")); items.Add(F("BombOoze", "OneHandedWeapon", 10));
+        items.Add(F("TrophyDeer", "Trophy", 5)); items.Add(F("Wood", "Material", 50)); items.Add(F("Wood", "Material", 50));
+        items.Add(F("CopperOre", "Material", 30, tags: "ore")); items.Add(F("Bronze", "Material", 10, tags: "bar"));
+        items.Add(F("Feathers", "Material", 40)); items.Add(F("MeadHealthMinor", "Consumable", 5, tags: "mead"));
+        items.Add(F("Pukeberries", "Material", 5)); items.Add(F(null, "Material", 3));
+        items.Add(F("VAarrow_surtling_fire", "Ammo", 20, ammo: "$ammo_arrows", tags: "modded"));
+        items.Add(F("SomeModThing", "Misc", 1, tags: "modded"));
+        items.Add(F("Fish1", "Fish", 1, 3)); items.Add(F("Fish1", "Fish", 1, 1));
+        idx.Rebuild(items);
+
+        var spears = idx.Get("long");
+        Check(spears != null && spears.Models.Count == 1 && spears.Models[0].Total == 100 && spears.Models[0].Stacks == 100 && spears.Models[0].TopQuality == 4, "100 bronze spears -> one model in 'long', total 100, top quality 4");
+        var shields = idx.Get("shields");
+        Check(shields != null && shields.Models.Count == 1 && shields.Models[0].ShownVariant == 2, "shield variants collapse to one model; shown variant = most plentiful");
+        Check(idx.Get("bombs")?.Models.Count == 1, "bombs go to 'bombs' before 'onehanded'");
+        Check(idx.Get("ammo")?.Models.Count == 2, "arrows incl. a modded arrow go to 'ammo' (type beats 'modded')");
+        Check(idx.Get("trophies")?.Total == 5, "trophy -> trophies");
+        Check(idx.Get("wood")?.Models.Count == 1 && idx.Get("wood").Total == 100 && idx.Get("wood").Stacks == 2, "two wood stacks -> one model, 100");
+        Check(idx.Get("ore")?.Total == 30 && idx.Get("metal")?.Total == 10, "ore and bars by tag");
+        Check(idx.Get("apothecary")?.Total == 40, "feathers -> apothecary");
+        Check(idx.Get("meads")?.Total == 5, "mead by tag");
+        Check(idx.Get("fish")?.Models.Count == 1 && idx.Get("fish").Models[0].TopQuality == 3, "fish sizes -> one model, top quality kept");
+        Check(idx.Get("modded")?.Total == 1, "modded misc -> 'modded'");
+        var other = idx.Get("materials");
+        Check(other != null && other.Models.Any(m => m.Key == "Pukeberries") && other.Models.Any(m => m.Key.StartsWith("?") && !m.HasModel), "unlisted material and a no-prefab item land in 'materials'; no-prefab has no model");
+        Check(idx.Stacks == items.Count && idx.Sections.Sum(s => s.Stacks) == items.Count, "every stack counted exactly once");
+        Check(idx.Sections.Sum(s => s.Total) == items.Sum(i => (long)i.Stack), "every item counted exactly once");
+
+        // Places and the count sign.
+        idx.Allot(new Dictionary<string, int> { ["ammo"] = 1, ["wood"] = 4 });
+        Check(idx.Get("ammo").Shown == 1 && idx.Get("ammo").NotShown == 1 && idx.Get("ammo").Models[0].Key == "ArrowWood", "1 place, 2 arrow kinds: most plentiful shown, 1 counted as not shown");
+        Check(idx.Get("trophies").Shown == 0 && idx.Get("trophies").NotShown == 1, "section with no place: all counted, none silent");
+        var left = idx.AllotShared(4, 6);
+        Check(left.Count == idx.Sections.Count - 4 && idx.Sections.Count(s => s.Places > 0) == 4, "small shed: 4 fixtures to the 4 biggest sections, the rest listed");
+
+        // Admin re-map: trophies to 'other', and a table edit dirties the version.
+        int v = table.Version;
+        table.SetRule("trophies", "Nothing*");
+        Check(table.Version > v, "SetRule bumps the table version");
+        idx.Rebuild(items);
+        Check(idx.Get("trophies") == null && idx.Get(SectionTable.OtherId)?.Total == 5, "re-mapped trophies fall through to 'other'");
+
+        // Signature: stable for the same content, moves only on a fill step.
+        idx.Allot(new Dictionary<string, int> { ["wood"] = 4 });
+        int s1 = DisplayIndex.Signature(idx.Get("wood"));
+        items.Add(F("Wood", "Material", 1)); idx.Rebuild(items); idx.Allot(new Dictionary<string, int> { ["wood"] = 4 });
+        int s2 = DisplayIndex.Signature(idx.Get("wood"));
+        Check(s1 == s2, "one more wood (100 -> 101) does not redraw the wood section");
+        Check(DisplayIndex.FillStep(1, 4) == 1 && DisplayIndex.FillStep(4, 4) == 2 && DisplayIndex.FillStep(1000, 4) == 4, "fill steps by doubling");
+
+        // Wildcards.
+        var t2 = new SectionTable(); t2.Add("x", "X", "shelf", "*Seed*,VA*arrow*,!*Bad");
+        Check(t2.Classify(F("CarrotSeeds", "Material")).Id == "x" && t2.Classify(F("Seed_RtD", "Material")).Id == "x" && t2.Classify(F("VAArrowBone", "Ammo")).Id == "x", "wildcards, case-insensitive");
+        Check(t2.Classify(F("SeedBad", "Material")).Id == SectionTable.OtherId, "except term and implicit 'other'");
+
+        // Section count and coverage of every vanilla ItemType.
+        string[] types = { "None", "Material", "Consumable", "OneHandedWeapon", "Bow", "Shield", "Helmet", "Chest", "Ammo", "Customization", "Legs", "Hands", "Trophy", "TwoHandedWeapon", "Torch", "Misc", "Shoulder", "Utility", "Tool", "Attach_Atgeir", "Fish", "TwoHandedWeaponLeft", "AmmoNonEquipable", "Trinket" };
+        var fresh = SectionTable.Default();
+        foreach (var t in types) System.Console.WriteLine($"  type {t,-20} -> {fresh.Classify(F("Unlisted" + t, t)).Id}");
+        System.Console.WriteLine($"sections: {fresh.Sections.Count}");
+
+        // Scale: 2,400 stacks, 600 distinct models.
+        var big = new List<ItemFacts>();
+        for (int i = 0; i < 2400; i++) big.Add(F("Mod" + (i % 600), i % 3 == 0 ? "Material" : i % 3 == 1 ? "OneHandedWeapon" : "Consumable", 1 + i % 50, tags: i % 3 == 2 ? "meal" : "x"));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var bi = new DisplayIndex(SectionTable.Default());
+        for (int r = 0; r < 20; r++) bi.Rebuild(big);
+        sw.Stop();
+        Check(bi.Models == 600 && bi.Stacks == 2400, "2,400 stacks -> 600 models");
+        System.Console.WriteLine($"  rebuild of 2,400 stacks: {sw.Elapsed.TotalMilliseconds / 20:F2} ms on the build machine (server CPU, .NET 10, not Unity Mono; indicative only)");
+
+        LogicTests.Run(Check);   // step 2b
+        FixTests.RunA(Check);    // 0.4.0 task A
+        ToughTests.Run(Check);   // 0.4.0 task C
+        LayoutTests.Run(Check);  // 0.4.0 task B
+        ItemTests.Run(Check);    // 0.5.0 task B
+        CompatTests.Run(Check);  // 0.5.0 task A
+        FreezeTests.Run(Check);  // 0.6.0 task C
+        ResilienceTests.Run(Check); // 0.6.0 tasks A, B
+        HarmonyClaimTests.Run(Check); // 0.6.0 task A: every patch class is claimed by a part
+        JournalTests.Run(Check); // 0.6.0 task D
+        JournalDiskTests.Run(Check);
+        SeedTests.Run(Check);    // 0.6.1: no duplicate copy on restart
+        RestoreTests.Run(Check); // 0.6.0 task E
+        RepackTests.Run(Check);
+        CrateTests.Run(Check);   // 0.6.2: evacuate crates outside the building
+        DoorTests.Run(Check);    // 0.7.0: doorway, door leaf, floor
+        EvacuateTests.Run(Check);   // 0.8.0: evacuate goes ahead on an identical copy held
+        AdminPanelTests.Run(Check); // 0.8.0: admin panel rules
+        ShelfTests.Run(Check);      // 0.9.0: shelf layout and shown-contents plan
+        UnitTests.Run(Check);       // 0.9.0 round 2: unit types, lean-tos, planner
+        ShownRuleTests.Run(Check);  // 0.9.0 round 2: client-only attach, cap formula
+        IconTests.Run(Check);       // 0.8.4: hammer-menu pictures
+        DetailTests.Run(Check);     // item detail r1: columns, range text, rarity parse, sorts with direction, search
+        RecycleTests.Run(Check);    // recycle r2: offered, refusal order, group row, fit, all-or-nothing execute, confirm text
+        OrientTests.Run(Check);     // storehouse-r1 Part A: a shown item lies along its run and fits its cell
+        CabinetTests.Run(Check);    // storehouse-r1 Part B step 1: item kind -> Storehouse store from its accept lists
+        CabinetBridgeTests.Run(Check); // cabinets r1 step 2: the Storehouse bridge's pure half
+        CabinetFamilyTests.Run(Check); // cabinets r1 step 3: our family table
+        CabinetUnitTests.Run(Check);   // cabinets r1 step 4: cabinet unit types and arrangements
+        CabinetPlanTests.Run(Check);   // cabinets r1 step 5: the planner with cabinets
+        PerfTests.Run(Check);          // perf-r1: identical reloads keep the index; real changes always rebuild
+        RackTests.Run(Check);          // weapon racks r1: unit, arrangement, routing, never worse
+        PickTests.Run(Check);          // wow-r1 step 2: the item under the crosshair (ray vs cell boxes, limit, switch, text)
+        ExtrasTests.Run(Check);        // wow-r1 steps 3-5: trophies on the gables, lumber in the rafters, produce on hooks, planner extras
+        System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");
+        return fails == 0 ? 0 : 1;
+    }
+}

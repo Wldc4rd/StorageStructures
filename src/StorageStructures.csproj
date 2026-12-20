@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- storage core. Builds against refs/ (game, BepInEx, Harmony, Jotunn 2.30.3), copied read-only; never shipped. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <AssemblyName>StorageStructures</AssemblyName>
+    <RootNamespace>StorageStructures</RootNamespace>
+    <Version>0.8.4</Version>
+    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+    <RefsDir>$(MSBuildProjectDirectory)/../refs</RefsDir>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(RefsDir)/*.dll" Private="false" />
+  </ItemGroup>
+</Project>

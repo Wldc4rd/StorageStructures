@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 0.6.0 task E: prints a Storage Structures backup file (.sstruct) as text. No game assembly, no Unity, no mod DLL:
+       it compiles the two pure files from src/Logic that define the formats. Build: dotnet build -c Release; run:
+       dotnet sstruct-backup-read.dll <file.sstruct|folder> [names.txt] where names.txt lists prefab names one per line (optional). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>sstruct-backup-read</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Logic/ItemBytes.cs;../../src/Logic/Journal.cs;Program.cs" />
+  </ItemGroup>
+</Project>

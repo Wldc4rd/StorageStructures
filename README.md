@@ -79,6 +79,17 @@ client):
   and, on a dedicated server, a mod such as Server Devcommands on both sides.
 - Works alongside SeneaL UI (its chest panel is hidden for these buildings).
 
+## Found a bug?
+
+Please open an issue: https://github.com/Wldc4rd/StorageStructures/issues
+
+It helps most to include the mod version, the Valheim version, whether it happened on a dedicated server or in single
+player, and the file `BepInEx/LogOutput.log`. The issue form asks for each. Ideas and requests are welcome there too.
+
+## Source
+
+The source of the published version is in `src/`, with its tests in `tests/`. See `BUILDING.md`.
+
 ## Credits
 
 - Built on [Jötunn](https://valheim-modding.github.io/Jotunn/) and BepInEx.
