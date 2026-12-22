@@ -26,8 +26,8 @@ static class CabinetUnitTests
         // ---- Catalogue
         Check(Ids.All(id => UnitTypes.Get(id).Id == id && UnitTypes.IsCabinet(id)), "RULE cabinets: the six family ids are unit types, marked Cabinet");
         Check(!UnitTypes.IsCabinet(UnitTypes.Shelf) && !UnitTypes.IsCabinet(UnitTypes.Crib) && !UnitTypes.IsCabinet("nosuch") && !UnitTypes.IsCabinet(null), "RULE cabinets: the round-2 types and unknown ids are not cabinets");
-        Check(UnitTypes.All.Where(t => t.Cabinet).All(t => t.Arrange != null && t.CellsPerLevel == (t.Id == "weaponrack" ? 2 : 1) && t.StacksPerCell >= 1 && t.ModelsFull >= 1 && t.ModelsFull <= CabinetArrange.MaxCopies),
-            "cabinets: every cabinet has an arrangement, one cell per level (the weapon rack two, as the shelf), positive capacity, at most 8 copies");
+        Check(UnitTypes.All.Where(t => t.Cabinet).All(t => t.Arrange != null && t.CellsPerLevel == (t.Id == "weaponrack" || t.Id == "barpile" ? 2 : t.Id == "scrollrack" || FamilyShelf.IsFamily(t.Arrange) ? 4 : t.Id == "armourrack" ? 3 : 1) && t.StacksPerCell >= 1 && t.ModelsFull >= 1 && t.ModelsFull <= CabinetArrange.MaxCopies),
+            "cabinets: every cabinet has an arrangement, one cell per level (the weapon rack two, as the shelf; the scroll rack and the family shelves four, armour pegs three, bar piles two), positive capacity, at most 8 copies");
         Check(UnitTypes.All.Where(t => !t.Cabinet).All(t => t.Arrange == null), "RULE cabinets: the round-2 types keep the presenter's grid (no arrangement)");
         Check(new[] { "wood", "metal", "ore", "meads", "hides", "pantry" }.All(s => UnitTypes.TypesFor(s).All(id => !UnitTypes.IsCabinet(id))), "RULE cabinets are never in a section's TypesFor list (chosen per kind only)");
         Check(UnitTypes.Get(CabinetFamilies.MetalRack).Arrange == CabinetArrange.Lie && UnitTypes.Get(CabinetFamilies.TimberCrib).Arrange == CabinetArrange.Lie

@@ -69,6 +69,8 @@ namespace StorageStructures.Display
         public int Mounts, RafterSegments, Hooks;   // wow-r1 step 5: hooks under the ties for produce and seeds, one kind per hook
         public string TrophySection = "trophies", WoodSection = "wood";
         public string[] HookSections = HookPlan.Sections;
+        public bool BunchesOnly;   // real-r1 step 2: only Bunch-class kinds (StoreKinds) take a hook; false = wow-r2's rule (any produce or seed kind)
+        public bool BunchBulk;     // real-r2 step 4: a hooked bunch kind with StoreKinds.BulkMin units or more keeps its cells too (its bulk, in crates); false = the hook shows the whole kind
         public bool Any => Mounts > 0 || RafterSegments > 0 || Hooks > 0;
     }
 
@@ -81,6 +83,7 @@ namespace StorageStructures.Display
         public readonly List<ExtraShow> Rafters = new List<ExtraShow>();    // wow-r1 step 4: lumber in the rafters
         public readonly List<ExtraShow> Hooks = new List<ExtraShow>();      // wow-r1 step 5: produce and seeds on hooks under the ties
         public int ExtrasSignature;                                         // what the mounts and rafters show, as one number
+        public bool BunchesOnly;                                            // real-r1 step 2: the hooks draw bunches (several copies), not one copy
         public int ModelCount => Bays.Sum(b => b.Cells.Sum(c => c.Models));
         public int CellCount => Bays.Sum(b => b.Cells.Count);
         public int BaysUsed => Bays.Count(b => b.Type != null);
@@ -111,19 +114,36 @@ namespace StorageStructures.Display
         // wow-r1: the extra places the planner may use. Both need [Display] Cabinets on; each has its own switch. Off = 0 of that kind;
         // both 0 = null = the plan exactly as racks-r1 planned it (tests pin the 24 fixtures' digests).
         public static Extras ExtrasFor(bool cabinetsOn, bool trophiesOn, int mounts, bool raftersOn, int segments) => ExtrasFor(cabinetsOn, trophiesOn, mounts, raftersOn, segments, false, 0);
-        public static Extras ExtrasFor(bool cabinetsOn, bool trophiesOn, int mounts, bool raftersOn, int segments, bool hooksOn, int hooks)
+        public static Extras ExtrasFor(bool cabinetsOn, bool trophiesOn, int mounts, bool raftersOn, int segments, bool hooksOn, int hooks) => ExtrasFor(cabinetsOn, trophiesOn, mounts, raftersOn, segments, hooksOn, hooks, false);
+        // real-r1 step 2: `bunchesOnly` = [Display] Bunches on hooks: only Bunch-class kinds hang; off = wow-r2's hooks exactly.
+        public static Extras ExtrasFor(bool cabinetsOn, bool trophiesOn, int mounts, bool raftersOn, int segments, bool hooksOn, int hooks, bool bunchesOnly) => ExtrasFor(cabinetsOn, trophiesOn, mounts, raftersOn, segments, hooksOn, hooks, bunchesOnly, false);
+        // real-r2 step 4: `bunchBulk` = [Display] Produce bulk in crates: a hooked bunch kind with a bulk keeps its cells (crates); off = round 1.
+        public static Extras ExtrasFor(bool cabinetsOn, bool trophiesOn, int mounts, bool raftersOn, int segments, bool hooksOn, int hooks, bool bunchesOnly, bool bunchBulk)
         {
             if (!cabinetsOn) return null;
-            var e = new Extras { Mounts = trophiesOn ? Math.Max(0, mounts) : 0, RafterSegments = raftersOn ? Math.Max(0, segments) : 0, Hooks = hooksOn ? Math.Max(0, hooks) : 0 };
+            var e = new Extras { Mounts = trophiesOn ? Math.Max(0, mounts) : 0, RafterSegments = raftersOn ? Math.Max(0, segments) : 0, Hooks = hooksOn ? Math.Max(0, hooks) : 0, BunchesOnly = bunchesOnly, BunchBulk = bunchesOnly && bunchBulk };
             return e.Any ? e : null;
         }
 
-        public static Func<ModelEntry, string, string> CabinetLookup(bool cabinetsOn, CabinetMap map)
+        public static Func<ModelEntry, string, string> CabinetLookup(bool cabinetsOn, CabinetMap map) => CabinetLookup(cabinetsOn, map, false);
+        // real-r1 step 2: `crates` = [Display] Produce crates: Crate-class kinds take the produce crate first; off = wow-r2's lookup exactly.
+        public static Func<ModelEntry, string, string> CabinetLookup(bool cabinetsOn, CabinetMap map, bool crates) => CabinetLookup(cabinetsOn, map, crates, false);
+        // real-r1: `trays` = [Display] Gem trays: valuables in a low tray; off = as before.
+        public static Func<ModelEntry, string, string> CabinetLookup(bool cabinetsOn, CabinetMap map, bool crates, bool trays) => CabinetLookup(cabinetsOn, map, crates, trays, false);
+        // real-r2 step 4: `bunchCrates` = [Display] Produce bulk in crates: bunch kinds' bulk heaped in crates instead of larder rows; off = as before.
+        public static Func<ModelEntry, string, string> CabinetLookup(bool cabinetsOn, CabinetMap map, bool crates, bool trays, bool bunchCrates)
+            => CabinetLookup(cabinetsOn, map, crates, trays, bunchCrates, false);
+        // real-r4 step 2: `jewels` = [Display] Jewels in trays: gem-like kinds of any section in the tray; off = as before.
+        public static Func<ModelEntry, string, string> CabinetLookup(bool cabinetsOn, CabinetMap map, bool crates, bool trays, bool bunchCrates, bool jewels)
+            => CabinetLookup(cabinetsOn, map, crates, trays, bunchCrates, jewels, Combined.None);
+        // `combined` = the combined-container switches ([Display] Scroll racks ...): a kind of such a family takes its container first.
+        public static Func<ModelEntry, string, string> CabinetLookup(bool cabinetsOn, CabinetMap map, bool crates, bool trays, bool bunchCrates, bool jewels, Combined combined)
         {
             if (!cabinetsOn) return null;
             bool lists = map != null && map.Stores > 0;
             Func<string, string> storeOf = map == null ? (Func<string, string>)null : map.For;
-            return (m, sid) => CabinetFamilies.For(m.Prefab, sid, storeOf, lists, true);
+            if (combined == Combined.None) return (m, sid) => CabinetFamilies.For(m.Prefab, sid, storeOf, lists, true, crates, trays, bunchCrates, jewels);
+            return (m, sid) => CabinetFamilies.ForCombined(m.Prefab, sid, combined) ?? CabinetFamilies.WithAlt(CabinetFamilies.For(m.Prefab, sid, storeOf, lists, true, crates, trays, bunchCrates, jewels), combined, sid, m.Prefab);
         }
     }
 
@@ -175,6 +195,7 @@ namespace StorageStructures.Display
             int levelsOf(int bay) => runs[infos[bay].RackIndex].Levels;
 
             // wow-r1: kinds shown on the gables or in the rafters leave their section's cells (they stay counted and shown).
+            plan.BunchesOnly = extras != null && extras.BunchesOnly;
             var taken = TakeExtras(idx, extras, plan);
             var needs = Groups(idx, cabinetOf, taken);
             if (infos.Count == 0) { foreach (var n in needs) plan.Sections.Add(new SectionUnits { Id = n.Id, Type = n.Type.Id, Kinds = n.KindCount, Stacks = n.Stacks, Shown = n.ExtraShown, NotShown = n.KindCount - n.ExtraShown }); return plan; }
@@ -202,6 +223,9 @@ namespace StorageStructures.Display
                 var ss = plan.Sections[i];
                 ss.Bays.AddRange(n.Bays);
                 int cells = CellsOf(n, infos, levelsOf);
+                // A bar pile grows UP with stock: its kinds take only the cells their stacks need (StacksPerCell a cell at this density),
+                // not every cell of the bay, so a few stacks make one pile of courses instead of many piles of two bars.
+                if (n.Type.Id == CabinetFamilies.BarPile) cells = Math.Min(cells, Math.Max(n.Kinds.Count, CellsNeeded(n, density)));
                 ss.Cells = cells;
                 // Which kinds get a cell: the most plentiful first (index order), each at least one cell; then the rest of the cells
                 // are spread over the kinds by stacks (largest remainders first, ties by name).
@@ -222,6 +246,7 @@ namespace StorageStructures.Display
                         int stacks = m.Stacks / k + (c < m.Stacks % k ? 1 : 0);
                         if (stacks <= 0) continue;
                         int models = UnitTypes.Models(stacks, n.Type.StacksPerCell, density, modelsFull, m.Fullness);
+                        if (n.Type.MinModels > 0) models = Math.Min(modelsFull, Math.Max(models, n.Type.MinModels));
                         if (models > modelsLeft) models = modelsLeft;
                         if (models <= 0) { ss.NotShown++; break; }
                         modelsLeft -= models;
@@ -238,6 +263,8 @@ namespace StorageStructures.Display
             }
             foreach (var b in plan.Bays) b.Signature = Signature(b);
             plan.ExtrasSignature = Signature(plan.Mounts, plan.Rafters, plan.Hooks);
+            // real-r1: the hooks' look depends on the bunch switch and on each hung kind's units (BunchCopies), so both are in the signature.
+            if (plan.BunchesOnly) unchecked { plan.ExtrasSignature = plan.ExtrasSignature * 31 + 1; foreach (var e in plan.Hooks) plan.ExtrasSignature = plan.ExtrasSignature * 31 + StoreKinds.BunchCopies(e.Total); }
             return plan;
         }
 
@@ -270,13 +297,17 @@ namespace StorageStructures.Display
             {
                 // One hook per kind over the hook sections together, most plentiful kind first across them, while hooks last.
                 var all = new List<(SectionEntry se, ModelEntry m)>();
-                foreach (var sid in ex.HookSections) { var se = idx.Get(sid); if (se != null) foreach (var m in se.Models) if (m.HasModel) all.Add((se, m)); }
+                // real-r1 step 2: with BunchesOnly, a kind hangs only when it is a bunch (onions, carrots, flax...); berries and seeds never.
+                foreach (var sid in ex.HookSections) { var se = idx.Get(sid); if (se != null) foreach (var m in se.Models) if (m.HasModel && (!ex.BunchesOnly || StoreKinds.Classify(sid, m.Prefab) == StoreClass.Bunch)) all.Add((se, m)); }
                 all.Sort((a, b) => b.m.Total != a.m.Total ? b.m.Total.CompareTo(a.m.Total) : string.CompareOrdinal(a.m.Key, b.m.Key));
                 int slot = 0;
                 foreach (var (se, m) in all)
                 {
                     if (slot >= ex.Hooks) break;
                     plan.Hooks.Add(new ExtraShow { Slot = slot++, Key = m.Key, Prefab = m.Prefab, Variant = m.ShownVariant, Total = m.Total });
+                    // real-r2 step 4: a bunch kind with a real bulk (BulkMin units or more) keeps its cells as well: one bunch hangs, the
+                    // rest is heaped in crates (StoreKinds.HasBulk); otherwise the hook shows the whole kind, as round 1.
+                    if (ex.BunchBulk && StoreKinds.HasBulk(m.Total)) continue;
                     if (!taken.TryGetValue(se.Section.Id, out var set)) taken[se.Section.Id] = set = new HashSet<string>(StringComparer.Ordinal);
                     set.Add(m.Key);
                 }
@@ -336,7 +367,7 @@ namespace StorageStructures.Display
                     if (m.HasModel && cabinetOf != null)
                     {
                         try { cab = cabinetOf(m, sid); } catch { cab = null; }
-                        if (cab != null && !UnitTypes.IsCabinet(cab)) cab = null;
+                        if (cab != null && !UnitTypes.IsCabinet(cab.Split(CabinetFamilies.AltMark)[0])) cab = null;
                     }
                     if (cab == null) { ownKinds++; if (m.HasModel) own.Add(m); continue; }
                     if (!byCab.TryGetValue(cab, out var L)) byCab[cab] = L = new List<ModelEntry>();
@@ -345,7 +376,14 @@ namespace StorageStructures.Display
                 if (ownKinds > 0 || byCab.Count == 0)
                     needs.Add(new Need { Sec = se, Id = sid, KindCount = ownKinds, Types = UnitTypes.TypesFor(sid), Type = UnitTypes.Preferred(sid), Kinds = own, Stacks = own.Sum(m => m.Stacks), ExtraShown = extraShown });
                 foreach (var kv in byCab)
-                    needs.Add(new Need { Sec = se, Id = sid + "/" + kv.Key, KindCount = kv.Value.Count, Types = new[] { kv.Key, UnitTypes.Shelf }, Type = UnitTypes.Get(kv.Key), Kinds = kv.Value, Stacks = kv.Value.Sum(m => m.Stacks) });
+                {
+                    // "first+second": both cabinet types, then the shelf (ChooseType takes the one needing fewest bays, ties to the first).
+                    var ids = kv.Key.Split(CabinetFamilies.AltMark).Where(UnitTypes.IsCabinet).ToList();
+                    if (ids.Count > 1 && !FamilyShelf.Small(kv.Value.Count, kv.Value.Sum(m => m.Stacks))) ids.RemoveRange(1, ids.Count - 1);   // bulk keeps its crate
+                    else if (ids.Count > 1 && CabinetFamilies.AltFirst(ids[0])) { var first = ids[0]; ids.RemoveAt(0); ids.Insert(1, first); }   // small food and meads: the vessel wins a tie
+                    ids.Add(UnitTypes.Shelf);
+                    needs.Add(new Need { Sec = se, Id = sid + "/" + kv.Key, KindCount = kv.Value.Count, Types = ids.ToArray(), Type = UnitTypes.Get(ids[0]), Kinds = kv.Value, Stacks = kv.Value.Sum(m => m.Stacks) });
+                }
             }
             return needs;
         }
@@ -412,7 +450,9 @@ namespace StorageStructures.Display
             int freeN = free.Count(f => f);
             if (freeN == 0) return;
             int step = Math.Max(1, Math.Max(1, tierSlots) / ShareSteps);
-            var steps = needs.Select(n => n.Stacks / step).ToList();
+            // A scroll rack is FILLED, not spread: its kinds share as few racks as hold them (several kinds to one container); the
+            // spare bays go to the other groups.
+            var steps = needs.Select(n => n.Type.Fill ? 0 : n.Stacks / step).ToList();
             int sum = steps.Sum();
             if (sum == 0) return;
             for (int i = 0; i < needs.Count; i++)

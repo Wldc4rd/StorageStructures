@@ -24,7 +24,15 @@ namespace StorageStructures.Logic
         public int FaceX, FaceZ;            // unit normal toward the walkway (one of them 0)
         public int Cols, Levels;
         public bool Outside;                // round 2: a lean-to run outside the side wall (levels from the ground, no floor slab)
-        public float BaseY => Outside ? ShelfLayout.BoardT : Layout.FloorT;   // the lowest board's top (outside: a board lying on the ground)
+        // Section units: a UNIT RUN is a rack over one placed unit's rectangle with its own base, level pitch and slot height
+        // (SectionPacker.UnitRun); the building's runs keep today's values (Pitch and SlotH 0 = the constants, Base unset = the
+        // floor top inside or a board on the ground outside), so with the switch off every number is round 10's.
+        public float Pitch, SlotHeight;     // 0 = ShelfLayout.LevelPitch / SlotH
+        public float? Base;
+        public float Lift;                  // section units: the first board's height above the unit's bottom (a dresser's body); 0 for every building run
+        public float LevelPitch => Pitch > 0f ? Pitch : ShelfLayout.LevelPitch;
+        public float SlotH => SlotHeight > 0f ? SlotHeight : ShelfLayout.SlotH;
+        public float BaseY => Base ?? (Outside ? ShelfLayout.BoardT : Layout.FloorT);   // the lowest board's top (outside: a board lying on the ground)
         public bool AlongZ => FaceX != 0;   // columns run along z (side walls and islands) or along x (back wall)
         public float Length => AlongZ ? Z1 - Z0 : X1 - X0;
         public float Depth => AlongZ ? X1 - X0 : Z1 - Z0;
@@ -75,7 +83,7 @@ namespace StorageStructures.Logic
         }
 
         public static float LevelY(int level) => Layout.FloorT + level * LevelPitch;   // the board's top at that level (inside)
-        public static float LevelY(Rack r, int level) => r.BaseY + level * LevelPitch;  // round 2: outside runs start at the ground
+        public static float LevelY(Rack r, int level) => r.BaseY + level * r.LevelPitch;  // round 2: outside runs start at the ground; a unit run has its own pitch
 
         // Outside levels: from the ground to the lean-to roof's wall edge (eave - LeanRoofDrop).
         public static int OutsideLevels(float w, float h)
@@ -164,13 +172,25 @@ namespace StorageStructures.Logic
         public static SlotPlace CellPlace(List<SlotPlace> places, BayInfo bay, int cellsPerLevel, int cell, float fillH)
         {
             int level = cell / Math.Max(1, cellsPerLevel), col = cell % Math.Max(1, cellsPerLevel);
-            var a = places[bay.FirstSlot + level * ColsPerBay + (cellsPerLevel >= ColsPerBay ? col : 0)];
+            var a = places[bay.FirstSlot + level * ColsPerBay + (cellsPerLevel == ColsPerBay ? col : 0)];
             var p = a;
             if (cellsPerLevel < ColsPerBay)
             {
                 var b = places[bay.FirstSlot + level * ColsPerBay + ColsPerBay - 1];
                 p.Cx = (a.Cx + b.Cx) / 2f; p.Cz = (a.Cz + b.Cz) / 2f;
                 if (Math.Abs(a.Cx - b.Cx) > 1e-4f) p.Sx = Math.Abs(a.Cx - b.Cx) + a.Sx; else p.Sz = Math.Abs(a.Cz - b.Cz) + a.Sz;
+            }
+            // Pigeonholes (cellsPerLevel above ColsPerBay, the scroll rack): the bay's level split into equal holes along the run,
+            // counted from the bay's first slot towards its last, as the slots are.
+            if (cellsPerLevel > ColsPerBay)
+            {
+                var b = places[bay.FirstSlot + level * ColsPerBay + ColsPerBay - 1];
+                bool alongX = Math.Abs(a.Cx - b.Cx) > 1e-4f;
+                float len = (alongX ? Math.Abs(a.Cx - b.Cx) + a.Sx : Math.Abs(a.Cz - b.Cz) + a.Sz) / cellsPerLevel;
+                float start = alongX ? a.Cx - Math.Sign(b.Cx - a.Cx) * a.Sx / 2f : a.Cz - Math.Sign(b.Cz - a.Cz) * a.Sz / 2f;
+                float dir = alongX ? Math.Sign(b.Cx - a.Cx) : Math.Sign(b.Cz - a.Cz);
+                float c = start + dir * (col + 0.5f) * len;
+                if (alongX) { p.Cx = c; p.Sx = len; } else { p.Cz = c; p.Sz = len; }
             }
             p.Cy = a.Cy - a.Sy / 2f + a.Sy * fillH / 2f;
             p.Sy = a.Sy * fillH;
@@ -193,7 +213,7 @@ namespace StorageStructures.Logic
                             // Columns are counted from the door end (+z) on the racks that run along z, so slot 0 is by the door.
                             float along = r.AlongZ ? r.Z1 - (col + 0.5f) * SlotW : r.X0 + (col + 0.5f) * SlotW;
                             float across = r.AlongZ ? (r.X0 + r.X1) / 2f : (r.Z0 + r.Z1) / 2f;
-                            var p = new SlotPlace { Index = L.Count, RackIndex = ri, Bay = b, Level = lv, Col = col, Cy = LevelY(r, lv) + SlotH / 2f, Sy = SlotH };
+                            var p = new SlotPlace { Index = L.Count, RackIndex = ri, Bay = b, Level = lv, Col = col, Cy = LevelY(r, lv) + r.SlotH / 2f, Sy = r.SlotH };
                             if (r.AlongZ) { p.Cx = across; p.Cz = along; p.Sx = r.Depth; p.Sz = SlotW; p.Yaw = r.FaceX > 0 ? 90f : -90f; }
                             else { p.Cx = along; p.Cz = across; p.Sx = SlotW; p.Sz = r.Depth; p.Yaw = r.FaceZ > 0 ? 0f : 180f; }
                             L.Add(p);

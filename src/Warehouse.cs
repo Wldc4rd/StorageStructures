@@ -120,7 +120,11 @@ namespace StorageStructures
         {
             static void Postfix(Container __instance, bool __result)
             {
-                if (__result && Is(__instance)) ApplyRows(__instance);
+                if (!__result || !Is(__instance)) return;
+                // lag-r3, log only: this postfix's own time goes to the reload meter (nothing when Log reloads is off).
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                ApplyRows(__instance);
+                Reload.ReportRows(__instance, Reload.Ms(t0));
             }
         }
 
@@ -135,7 +139,7 @@ namespace StorageStructures
         {
             static void Postfix(Container __instance, ref bool __result)
             {
-                if (__result && Is(__instance) && __instance.GetInventory()?.NrOfItems() > 0)
+                if (__result && Is(__instance) && WriteGuardHooks.MayHold(__instance))   // safe-r1: contents not loaded count as holding
                 {
                     __result = false;
                     if (UI.RemoveMessage.InRemove) UI.RemoveMessage.RefusedOurs = true;

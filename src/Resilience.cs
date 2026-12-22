@@ -133,7 +133,14 @@ namespace StorageStructures
         static class LoadStamp
         {
             [HarmonyPriority(Priority.Low)]
-            static void Postfix(Container __instance, bool __result) { if (__result && Warehouse.Is(__instance)) Check(__instance); }
+            static void Postfix(Container __instance, bool __result)
+            {
+                if (!__result || !Warehouse.Is(__instance)) return;
+                // lag-r3, log only: this postfix's own time goes to the reload meter (nothing when Log reloads is off).
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                Check(__instance);
+                Reload.ReportStamp(__instance, Reload.Ms(t0));
+            }
         }
 
         // The open gate, on the player's side: Container.Interact is the E press (game code: Interact -> RPC_RequestOpen on the owner).

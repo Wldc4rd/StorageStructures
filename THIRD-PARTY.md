@@ -1,7 +1,9 @@
 # Third-party notices
 
 Parts of src/Display/DefaultSections.cs (item name lists) and src/Display/GameFacts.cs (derived item tags) follow
-Storehouse by Joost Liebregts, https://github.com/joostliebregts/valheim-storehouse (commit 1de30479), under the MIT licence:
+Storehouse by Joost Liebregts, https://github.com/joostliebregts/valheim-storehouse (commit 1de30479), under the MIT licence.
+So do the store titles in src/Logic/StoreUnits.cs (matched against that mod's config to pick our own unit) and the default accept
+lists of its 0.8.8 release copied into tests/R12Tests.cs (a test stock only; not shipped in the DLL):
 
 MIT License — Copyright (c) 2026 Joost Liebregts
 

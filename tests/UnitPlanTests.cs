@@ -147,7 +147,7 @@ static class UnitPlanTests
             Check(ch2.Count > 0 && ch2.All(b => p2.Bays[b].SectionId == "onehanded" || p0.Bays[b].SectionId == "onehanded" || (p0.Bays[b].SectionId != null && IndexOf(p0, p0.Bays[b].SectionId) > IndexOf(p0, "onehanded"))), $"a new sword kind changes its section's bays or later ones only ({ch2.Count} bays)");
         }
 
-        // Speed: 2,400 stacks / 600 kinds plan under 50 ms (build machine, .NET 10; indicative).
+        // Speed: 2,400 stacks / 600 kinds plan under 50 ms (the build machine, .NET 10; indicative).
         {
             var big = new List<ItemFacts>();
             for (int i = 0; i < 2400; i++) big.Add(F("Mod" + (i % 600), i % 3 == 0 ? "Material" : i % 3 == 1 ? "OneHandedWeapon" : "Consumable", 1 + i % 50, 50, i % 3 == 2 ? "meal" : "x"));

@@ -135,7 +135,7 @@ static class ShelfTests
         Check(ShelfPlanner.ChangedBays(p0, pr).Count == 0 && p0.Units.Select(u => (u.Slot, u.Key)).SequenceEqual(pr.Units.Select(u => (u.Slot, u.Key))), "RULE order stable: reversed input gives the identical plan");
         Check(p0.Bays.All(b => ShelfPlanner.Signature(b) == b.Signature), "bay signatures are what Signature() computes");
 
-        // 2,400 stacks, 600 kinds, warehouse layout, within the cap and under 50 ms per plan (build machine, .NET 10; Unity Mono slower).
+        // 2,400 stacks, 600 kinds, warehouse layout, within the cap and under 50 ms per plan (the build machine, .NET 10; Unity Mono slower).
         var wr = ShelfLayout.Racks(Size.Warehouse, 10, 6, 12);
         int wb = ShelfLayout.Bays(wr), ws = ShelfLayout.SlotsPerBay(wr);
         var big = new List<ItemFacts>();
@@ -147,7 +147,7 @@ static class ShelfTests
         sw.Stop();
         double ms = sw.Elapsed.TotalMilliseconds / 20;
         Check(bp.UnitCount <= 300 && bp.UnitCount == Math.Min(300, wb * ws) && bp.NotShownKinds == 600 - bp.Sections.Sum(x => x.Shown), $"RULE 2,400 stacks / 600 kinds: {bp.UnitCount} units within cap 300 over {wb} bays x {ws} slots; {bp.NotShownKinds} kinds on signs");
-        Check(ms < 50, $"2,400-stack plan in {ms:F2} ms (< 50 ms; build machine, .NET 10, indicative)");
+        Check(ms < 50, $"2,400-stack plan in {ms:F2} ms (< 50 ms; the build machine, .NET 10, indicative)");
         Check(bp.Units.Select(u => u.Slot).Distinct().Count() == bp.UnitCount && bp.Units.All(u => u.Slot < wb * ws), "2,400 stacks: every unit its own slot, all slots in range");
         System.Console.WriteLine($"  warehouse plan of 2,400 stacks / 600 kinds: {ms:F2} ms, {bp.UnitCount} units, {bp.Sections.Count} sections placed, {bp.Unplaced.Count} unplaced");
     }

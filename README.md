@@ -49,11 +49,17 @@ inside and pick them up again. The capacity of each tier is a server setting.
 - The server writes a backup copy of each building's contents (last 5 copies) under
   `BepInEx/config/StorageStructures/backups/`; admin commands `sstruct_backups`, `sstruct_restore`, `sstruct_spill`
   and `sstruct_evacuate` list, restore, or turn a copy into vanilla crates.
+- From 0.9.4: a game that has not finished loading a building, or could load only part of its contents (its mod set lacks
+  some of the items), cannot write that building. A refused store or take changes nothing and says "Nothing was stored
+  or taken" with the reason. This also covers other mods that store into a building for you.
+- From 0.9.4: when a building suddenly loses most of its stacks and the server did not do it itself, the server logs a
+  warning and keeps the contents from just before as a held copy (`held` folder beside the copies), never rotated away.
 
 ## Installation: server AND every player
 
-Both the dedicated server and every player who joins need this mod in the same version, plus BepInEx and Jotunn.
-A player without it, or with an incompatible version, is refused at the door with Jotunn's "Mod version mismatch" screen.
+Both the dedicated server and every player who joins need this mod, plus BepInEx and Jotunn. Keep everyone on the same
+version: update the server and the players together. A player without it, or with an incompatible version, is refused
+at the door with Jotunn's "Mod version mismatch" screen.
 Mod manager (Gale, r2modman, Thunderstore Mod Manager): install it on the profile the server and the players use.
 By hand: `StorageStructures.dll` into `BepInEx/plugins/`.
 
@@ -63,7 +69,12 @@ By hand: `StorageStructures.dll` into `BepInEx/plugins/`.
 client):
 - `[Tiers]` stacks per tier; `[Sizes]` build cost per building; `[Upgrades]` upgrade cost and station per tier;
 - `[Toughness]` health per building and whether a full building can be destroyed;
-- `[Backups]` on/off, folder, copies per building, seconds between copies (server only);
+- `[Backups]` on/off, folder, copies per building, seconds between copies, the drop guard and its held copies (server
+  only);
+- `[Guards] Item set check`: at join, compare each player's item types with the server's; a player missing types the
+  server has sees the storage buildings as read-only and is told which. Nobody is kicked;
+- `[Display]` what is shown inside the buildings and how (your own game only; every look has its own switch);
+- `[Performance]` re-read settings for your own game, and `Log reloads` for measuring;
 - `[Window] Close distance` and `[Compatibility]` (client only);
 - `[Dev]` test-world commands and the headless self-test, both off by default.
 

@@ -148,7 +148,7 @@ namespace StorageStructures
                 var nview = __instance.GetComponent<ZNetView>();
                 if (!nview || !nview.IsValid()) return true;
                 var inv = c.GetInventory();
-                bool holds = inv != null && inv.NrOfItems() > 0;
+                bool holds = inv != null && WriteGuardHooks.MayHold(c);   // safe-r1: contents not loaded count as holding
                 float current = nview.GetZDO().GetFloat(ZDOVars.s_health, __instance.m_health);
                 float allowed = Toughness.AllowedDamage(current, damage, __instance.m_health, holds, Settings.Spill.Value);
                 if (allowed <= 0f && damage > 0f) { __result = false; return false; }

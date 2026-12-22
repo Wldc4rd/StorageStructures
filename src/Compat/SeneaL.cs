@@ -108,7 +108,7 @@ namespace StorageStructures.Compat
         }
 
         // Owner only: in use for as long as our window has it (vanilla UpdateContainer does the same for the slot container).
-        public static void Keep(Container c) { if (c && c.IsOwner()) c.SetInUse(true); }
+        public static void Keep(Container c) { if (c && c.IsOwner()) { WriteGuardHooks.CatchUp(c); c.SetInUse(true); } }
 
         public static void Release()
         {

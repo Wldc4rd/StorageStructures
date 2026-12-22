@@ -129,9 +129,9 @@ namespace StorageStructures
                 var age = now - r.Utc;
                 string ago = age.TotalHours >= 48 ? $"{age.TotalDays:0.#} d" : age.TotalMinutes >= 120 ? $"{age.TotalHours:0.#} h" : $"{age.TotalMinutes:0} min";
                 bool alive = ZDOMan.instance?.GetZDO(new ZDOID(r.ZdoUser, r.ZdoId)) != null;
-                sb.AppendLine($"{r.Id} {r.Prefab} {ago} ago: {r.Stacks} stacks, tier {r.Tier}, rows {r.Rows}, data v{r.DataVersion}, mod {r.ModVersion}, sha {r.ShaHex.Substring(0, 12)}{(alive ? "" : " (building no longer in the world)")}");
+                sb.AppendLine($"{(DropGuard.IsHeldPath(e.path) ? "HELD " : "")}{r.Id} {r.Prefab} {ago} ago: {r.Stacks} stacks, tier {r.Tier}, rows {r.Rows}, data v{r.DataVersion}, mod {r.ModVersion}, sha {r.ShaHex.Substring(0, 12)}{(alive ? "" : " (building no longer in the world)")}");
             }
-            sb.Append($"{n} copies in {Backups.Dir()} (written {Backups.Written}, failed {Backups.Failed}, {Backups.Known} buildings known).");
+            sb.Append($"{n} copies in {Backups.Dir()} (HELD = kept after a sudden drop, in {DropGuard.HeldFolder}/, never rotated out; written {Backups.Written}, failed {Backups.Failed}, {Backups.Known} buildings known).");
             Reply(sender, sb.ToString());
         }
 
@@ -143,7 +143,7 @@ namespace StorageStructures
             {
                 if (!Journal.ParseFileName(Path.GetFileName(e.path), out var fid, out var utc) || fid != id) continue;
                 // Index = position among this building's copies in Backups.List order (newest first by file name), the same index Find uses.
-                entries.Add(new CopyEntry { Index = i, Utc = e.rec?.Utc ?? utc, Stacks = e.rec?.Stacks ?? -1, ShaPrefix = e.rec != null ? e.rec.ShaHex.Substring(0, 12) : "unreadable" });
+                entries.Add(new CopyEntry { Index = i, Utc = e.rec?.Utc ?? utc, Stacks = e.rec?.Stacks ?? -1, ShaPrefix = e.rec != null ? e.rec.ShaHex.Substring(0, 12) : "unreadable", Held = DropGuard.IsHeldPath(e.path) });
                 i++;
             }
             return AdminPanel.EncodeList(id, entries);
@@ -195,6 +195,7 @@ namespace StorageStructures
                 }
                 savedFirst = RestoreRules.SavedFirst(f.TargetStacks, preDetail);
             }
+            Backups.Expect(zdo);   // safe-r1 B: the server's own write is not a drop
             zdo.SetOwner(ZDOMan.GetSessionID());
             zdo.Set(Warehouse.RowsKey, Math.Max(zdo.GetInt(Warehouse.RowsKey), f.CopyRows));
             zdo.Set(ZDOVars.s_items, rec.Items);
@@ -285,6 +286,7 @@ namespace StorageStructures
                     return at + new Vector3(spots[i].X, spots[i].Y, spots[i].Z);
                 }, out string why);
                 if (n < 0) { sb.AppendLine($"{z.m_uid}: {why}; untouched."); continue; }
+                Backups.Expect(z);   // safe-r1 B: the server's own write is not a drop
                 z.SetOwner(ZDOMan.GetSessionID());
                 z.Set(ZDOVars.s_items, EmptyItems());
                 done++; crates += n;
@@ -329,7 +331,7 @@ namespace StorageStructures
     public sealed class RestoreCommand : ConsoleCommand
     {
         public override string Name => Logic.Names.CmdRestore;
-        public override string Help => "sstruct_restore <id> [copy] [force]: write backup copy N (0 = newest) of building <id> into the hovered EMPTY building (admin)";
+        public override string Help => "sstruct_restore <id> [copy] [force]: write backup copy N (0 = newest, numbered as sstruct_backups lists them, HELD copies included) of building <id> into the hovered EMPTY building (admin). A HELD copy is the one kept when the building suddenly lost most of its stacks; sstruct_backups marks it HELD.";
         public override void Run(string[] args) => Run(args, null);
         public override void Run(string[] args, Terminal context)
         {

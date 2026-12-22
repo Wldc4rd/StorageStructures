@@ -1,0 +1,90 @@
+// real-r5 step C. ONE POSE PER PART for both the measure and the drawing, pure (no Unity; tests/R5Tests.cs).
+// THE MISMATCH (READ, ItemLook before this step): a shown copy's size was fitted from bounds B measured through each part's full
+// matrix M (prefab root <- renderer), but the part was DRAWN as a Transform set from M's translation, M.rotation and M.lossyScale.
+// A Transform holds only translation, rotation and a per-axis scale; when M also has a SKEW (a child turned under an unevenly scaled
+// parent, common in imported models) or a mirror, the drawn part is not the measured part, so a copy could be drawn larger (or
+// smaller) than the box it was fitted to. THE RULE NOW: M is decomposed here once (translation; scale = the length of each of M's
+// columns, x negative for a mirror; rotation = M's columns made orthonormal, x first), the copy is drawn from exactly that pose,
+// and B is measured through the SAME pose (Apply). For a matrix without skew the pose reproduces M exactly (tests).
+using System;
+
+namespace StorageStructures.Logic
+{
+    public struct PartPose
+    {
+        public float Px, Py, Pz;                 // translation
+        public float Sx, Sy, Sz;                 // per-axis scale (Sx negative for a mirror)
+        public float R00, R01, R02, R10, R11, R12, R20, R21, R22;   // rotation, rows; orthonormal, determinant +1
+
+        // M as 3 x 4, rows: m[r * 4 + c] (c = 3 is the translation).
+        public static PartPose From(float[] m)
+        {
+            var p = new PartPose { Px = m[3], Py = m[7], Pz = m[11] };
+            float ax = m[0], ay = m[4], az = m[8], bx = m[1], by = m[5], bz = m[9], cx = m[2], cy = m[6], cz = m[10];
+            float sa = Len(ax, ay, az), sb = Len(bx, by, bz), sc = Len(cx, cy, cz);
+            if (sa < 1e-9f || sb < 1e-9f || sc < 1e-9f)
+            {
+                // A flattened part (a zero column): drawn and measured flat the same way: identity turn, the column lengths as scale.
+                p.R00 = p.R11 = p.R22 = 1f; p.Sx = sa; p.Sy = sb; p.Sz = sc;
+                return p;
+            }
+            // Gram-Schmidt, x first: u = a/|a|; v = b minus its u part, normalised; w = u x v (right-handed).
+            float ux = ax / sa, uy = ay / sa, uz = az / sa;
+            float d = bx * ux + by * uy + bz * uz;
+            float vx = bx - d * ux, vy = by - d * uy, vz = bz - d * uz, lv = Len(vx, vy, vz);
+            if (lv < 1e-9f) { Any(ux, uy, uz, out vx, out vy, out vz); } else { vx /= lv; vy /= lv; vz /= lv; }
+            float wx = uy * vz - uz * vy, wy = uz * vx - ux * vz, wz = ux * vy - uy * vx;
+            // A mirror: M's three columns are left-handed. The x column is turned round and its scale made negative (R x S still maps x to a).
+            float det = ax * (by * cz - bz * cy) - bx * (ay * cz - az * cy) + cx * (ay * bz - az * by);
+            p.Sx = sa; p.Sy = sb; p.Sz = sc;
+            // With the mirror, w = u x v is recomputed from the turned u so R stays right-handed.
+            if (det < 0f) { ux = -ux; uy = -uy; uz = -uz; p.Sx = -sa; wx = uy * vz - uz * vy; wy = uz * vx - ux * vz; wz = ux * vy - uy * vx; }
+            p.R00 = ux; p.R10 = uy; p.R20 = uz;
+            p.R01 = vx; p.R11 = vy; p.R21 = vz;
+            p.R02 = wx; p.R12 = wy; p.R22 = wz;
+            return p;
+        }
+
+        // A point of the part's mesh as the DRAWN copy places it (translation + rotation x scale), in the prefab root's space.
+        public (float x, float y, float z) Apply(float x, float y, float z)
+        {
+            float a = x * Sx, b = y * Sy, c = z * Sz;
+            return (Px + R00 * a + R01 * b + R02 * c, Py + R10 * a + R11 * b + R12 * c, Pz + R20 * a + R21 * b + R22 * c);
+        }
+
+        // The extent of a mesh bounds box (centre, half sizes) as drawn by this pose: min and max per axis of its eight corners.
+        public (float x0, float y0, float z0, float x1, float y1, float z1) Bounds(float cx, float cy, float cz, float ex, float ey, float ez)
+        {
+            float x0 = float.MaxValue, y0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue, z1 = float.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var q = Apply(cx + ((i & 1) == 0 ? -ex : ex), cy + ((i & 2) == 0 ? -ey : ey), cz + ((i & 4) == 0 ? -ez : ez));
+                x0 = Math.Min(x0, q.x); y0 = Math.Min(y0, q.y); z0 = Math.Min(z0, q.z);
+                x1 = Math.Max(x1, q.x); y1 = Math.Max(y1, q.y); z1 = Math.Max(z1, q.z);
+            }
+            return (x0, y0, z0, x1, y1, z1);
+        }
+
+        // The same box through the raw matrix M (what the measure used before this step).
+        public static (float x0, float y0, float z0, float x1, float y1, float z1) RawBounds(float[] m, float cx, float cy, float cz, float ex, float ey, float ez)
+        {
+            float x0 = float.MaxValue, y0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue, z1 = float.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                float x = cx + ((i & 1) == 0 ? -ex : ex), y = cy + ((i & 2) == 0 ? -ey : ey), z = cz + ((i & 4) == 0 ? -ez : ez);
+                float qx = m[0] * x + m[1] * y + m[2] * z + m[3], qy = m[4] * x + m[5] * y + m[6] * z + m[7], qz = m[8] * x + m[9] * y + m[10] * z + m[11];
+                x0 = Math.Min(x0, qx); y0 = Math.Min(y0, qy); z0 = Math.Min(z0, qz);
+                x1 = Math.Max(x1, qx); y1 = Math.Max(y1, qy); z1 = Math.Max(z1, qz);
+            }
+            return (x0, y0, z0, x1, y1, z1);
+        }
+
+        static float Len(float x, float y, float z) => (float)Math.Sqrt(x * x + y * y + z * z);
+        static void Any(float ux, float uy, float uz, out float vx, out float vy, out float vz)
+        {
+            // Any unit vector at right angles to u (b was parallel to a: a fully sheared part).
+            if (Math.Abs(ux) < 0.9f) { vx = 0f; vy = -uz; vz = uy; } else { vx = -uy; vy = ux; vz = 0f; }
+            float l = Len(vx, vy, vz); vx /= l; vy /= l; vz /= l;
+        }
+    }
+}

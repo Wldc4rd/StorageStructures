@@ -128,6 +128,26 @@ namespace StorageStructures.Logic
             return gone;
         }
 
+        // safe-r1 C: the same, except that while the building's NEWEST copy holds no stacks, its newest copy that does hold stacks is
+        // never pruned (so `keep` empty copies in a row cannot push the last full one out). `stacksOf` reads a copy's stack count
+        // (the header; -1 = unreadable, treated as not full); it is asked only when the newest copy is empty, newest first, and stops
+        // at the first full one.
+        public static List<string> ToPrune(IEnumerable<string> fileNames, string id, int keep, Func<string, int> stacksOf)
+        {
+            var gone = ToPrune(fileNames, id, keep);
+            if (gone.Count == 0 || stacksOf == null) return gone;
+            var mine = new List<KeyValuePair<DateTime, string>>();
+            foreach (var f in fileNames)
+                if (ParseFileName(Path.GetFileName(f), out var fid, out var utc) && fid == id) mine.Add(new KeyValuePair<DateTime, string>(utc, f));
+            mine.Sort((a, b) => b.Key.CompareTo(a.Key));
+            if (SafeStacks(stacksOf, mine[0].Value) != 0) return gone;
+            for (int i = 1; i < mine.Count; i++)
+                if (SafeStacks(stacksOf, mine[i].Value) > 0) { gone.Remove(mine[i].Value); break; }
+            return gone;
+        }
+
+        static int SafeStacks(Func<string, int> stacksOf, string f) { try { return stacksOf(f); } catch (Exception) { return -1; } }
+
         // Debounce: a copy is due when the content changed since the last copy AND (forced, or no copy yet, or the interval passed).
         public static bool Due(byte[] lastSha, byte[] nowSha, DateTime? lastUtc, DateTime nowUtc, TimeSpan interval, bool force)
         {

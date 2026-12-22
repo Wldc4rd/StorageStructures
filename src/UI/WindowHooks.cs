@@ -72,6 +72,7 @@ namespace StorageStructures.UI
             if (!GuiAccess.UseHeld()) GuiAccess.WaitForStack(__instance) = false;
             if (c.IsOwner())
             {
+                WriteGuardHooks.CatchUp(c);   // safe-r1: newer stored contents are read before the building is marked in use
                 c.SetInUse(true);
                 __instance.m_container.gameObject.SetActive(false);   // the native grid panel stays hidden for our buildings
                 WarehouseWindow.Show(c);

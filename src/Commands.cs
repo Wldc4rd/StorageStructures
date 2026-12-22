@@ -53,7 +53,7 @@ namespace StorageStructures
     public sealed class FillCommand : ConsoleCommand
     {
         public override string Name => Logic.Names.CmdFill;
-        public override string Help => "sstruct_fill <slots> [seed]: fill empty slots of the hovered warehouse with varied test items";
+        public override string Help => "sstruct_fill <slots> [seed]: fill empty slots of the hovered warehouse with varied test items; sstruct_fill look: add the look stock (meads, trinkets, bars, food, arrows)";
         public override bool IsCheat => true;
 
         public override void Run(string[] args) => Run(args, null);
@@ -63,7 +63,9 @@ namespace StorageStructures
             if (!Dev.Gate(Name, context)) return;
             var c = Dev.Hovered();
             if (!c) { Dev.Say(context, "sstruct_fill: look at a warehouse first."); return; }
-            if (args.Length < 1 || !int.TryParse(args[0], out int want) || want < 1) { Dev.Say(context, Help); return; }
+            bool look = args.Length >= 1 && args[0] == Logic.LookStock.Word;
+            int want = 0;
+            if (!look && (args.Length < 1 || !int.TryParse(args[0], out want) || want < 1)) { Dev.Say(context, Help); return; }
             int seed = args.Length > 1 && int.TryParse(args[1], out int s) ? s : 495;
             var nview = c.GetComponent<ZNetView>();
             if (c.IsInUse()) { Dev.Say(context, "sstruct_fill: close the warehouse first."); return; }
@@ -73,9 +75,11 @@ namespace StorageStructures
             var sw = Stopwatch.StartNew();
             int added;
             Dev.Loading(c) = true;
-            try { added = Fill(inv, want, seed); }
+            var missing = new List<string>();
+            try { added = look ? FillLook(inv, missing, new System.Random(seed)) : Fill(inv, want, seed); }
             finally { Dev.Loading(c) = false; }
             if (added < 0) { Dev.Say(context, "sstruct_fill: no items found in ObjectDB."); return; }
+            if (missing.Count > 0) Dev.Say(context, "sstruct_fill look: not in this game, skipped: " + string.Join(", ", missing));
             Dev.ContainerSave.Invoke(c, null);   // one save for the whole fill
             sw.Stop();
             Dev.Say(context, $"sstruct_fill: added {added} stacks (seed {seed}) in {sw.ElapsedMilliseconds} ms; now {inv.NrOfItems()} of {inv.GetWidth() * inv.GetHeight()} slots.");
@@ -95,6 +99,27 @@ namespace StorageStructures
                     if (inv.GetItemAt(x, y) != null) continue;
                     if (AddOne(inv, pool[rng.Next(pool.Count)], new Vector2i(x, y), rng)) added++;
                 }
+            return added;
+        }
+
+        // The look stock (Logic.LookStock): each kind's stacks, full, one empty slot each, top-left first. A kind the game lacks is listed
+        // in `missing`. Returns stacks added, or -1 when ObjectDB is not there.
+        public static int FillLook(Inventory inv, List<string> missing, System.Random rng)
+        {
+            if (!ObjectDB.instance) return -1;
+            int added = 0, x = 0, y = 0;
+            foreach (var (prefab, stacks) in Logic.LookStock.Entries())
+            {
+                var go = ObjectDB.instance.GetItemPrefab(prefab);
+                var drop = go ? go.GetComponent<ItemDrop>() : null;
+                if (!drop || drop.m_itemData?.m_shared == null) { missing.Add(prefab); continue; }
+                for (int k = 0; k < stacks; k++)
+                {
+                    while (y < inv.GetHeight() && inv.GetItemAt(x, y) != null) { if (++x >= inv.GetWidth()) { x = 0; y++; } }
+                    if (y >= inv.GetHeight()) return added;
+                    if (AddOne(inv, drop, new Vector2i(x, y), rng)) added++;
+                }
+            }
             return added;
         }
 
@@ -154,6 +179,8 @@ namespace StorageStructures
             var pr = Display.ShelfPresenter.Of(c);
             if (pr == null) Dev.Say(context, "sstruct_stat: shown contents: no presenter on this building (headless, display off at load, or Shown FAILED).");
             else if (pr.Plan == null) Dev.Say(context, "sstruct_stat: shown contents: not drawn yet (too far, Show contents off, or waiting for its first check).");
+            // In section mode the building is drawn from its section plan: say that line (units, modular and generic), not the bays'.
+            else if (pr.Sections != null) Dev.Say(context, "sstruct_stat: " + pr.SectionStatLine(c.m_name, Display.IndexBinding.For(c).Current(), pr.Sections, 0, 0, 0));
             else Dev.Say(context, "sstruct_stat: " + pr.StatLine(c.m_name, Display.IndexBinding.For(c).Current(), pr.Plan, 0, 0, 0));
         }
         // Order-independent content hash over what a player cares about: prefab, slot, stack, quality, variant, crafter,

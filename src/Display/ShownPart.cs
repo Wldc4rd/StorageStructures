@@ -24,6 +24,7 @@ namespace StorageStructures.Display
             public List<Segment> Segments;          // wow-r1 step 4: the rafter bundle segments (wood), in filling order
             public List<PartBox> Ties;              // wow-r1 step 4: the tie beams the bundles lie on
             public List<Hook> Hooks;                // wow-r1 step 5: hooks under the ties (produce, seeds), in filling order
+            public List<LampPlace> Lamps;           // real-r1 step 4: the interior lanterns' places
             public float TopShelfLid;
         }
 
@@ -49,6 +50,7 @@ namespace StorageStructures.Display
                 r.Segments = RafterPlan.Segments(d.Size, d.W, d.H, d.D, r.TopShelfLid);
                 r.Ties = RafterPlan.Ties(d.Size, d.W, d.H, d.D, r.TopShelfLid);
                 r.Hooks = HookPlan.Hooks(d.Size, d.W, d.H, d.D, r.TopShelfLid);
+                r.Lamps = LightPlan.For(d.Size, d.W, d.H, d.D, r.TopShelfLid);
                 var inside = all.Where(x => !x.Outside).ToList();
                 var outside = all.Where(x => x.Outside).ToList();
                 r.InsideBays = ShelfLayout.Bays(inside); r.OutsideBays = ShelfLayout.Bays(outside);
@@ -70,6 +72,7 @@ namespace StorageStructures.Display
                 foreach (var m in r.Mounts) (m.Outside ? frontParts : inParts).Add(GableMounts.Board(m));
                 inParts.AddRange(r.Ties);
                 foreach (var k in r.Hooks) inParts.Add(HookPlan.Peg(k, st));
+                foreach (var l in r.Lamps) inParts.Add(LightPlan.Peg(l, st));
                 var errs = Layout.Check(inParts, d.W, d.H, d.D).Concat(ShelfLayout.CheckOutside(outParts, d.W, d.H, d.D)).Concat(Layout.Check(frontParts, d.W, d.H, d.D + 2f * Layout.Overhang))
                     .Where(e => !e.StartsWith("duplicate") && !e.Contains("parts > budget")).ToList();
                 if (errs.Count > 0) throw new System.InvalidOperationException($"{d.Prefab} unit furniture: {errs[0]}");

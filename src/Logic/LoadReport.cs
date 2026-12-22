@@ -23,6 +23,7 @@ namespace StorageStructures.Logic
         Commands,      // console commands
         DataVersion,   // sstruct_data stamp/migration hook
         Backups,       // server-side journal (D)
+        Reload,        // 0.9.4: reload timing in the log, identical reloads skipped (client only)
         Other,         // Harmony classes no part claimed (safety net, warned)
     }
 
@@ -42,7 +43,7 @@ namespace StorageStructures.Logic
             [Part.Config] = "settings fall back to defaults; nothing stored is affected",
             [Part.Prefabs] = "placed buildings have NO prefab: invisible on a dedicated server (kept in the save), DELETED on a listen server (RESILIENCE.md L1); restore from the backup folder",
             [Part.Size] = "containers open at their size's minimum rows; items beyond stay in the save (RESILIENCE.md section 3) but our window is refused to avoid acting on missing rows",
-            [Part.Guards] = "a full building CAN be dismantled or destroyed and spills its items into crates (RESILIENCE.md L2)",
+            [Part.Guards] = "a full building CAN be dismantled or destroyed and spills its items into crates (RESILIENCE.md L2), and the write guard is off: contents that were never loaded can be saved over what is stored",
             [Part.Window] = "the vanilla chest grid shows instead of our window",
             [Part.Upgrades] = "no upgrades (buildings keep their rows)",
             [Part.Toughness] = "vanilla chest health and damage rules",
@@ -52,6 +53,7 @@ namespace StorageStructures.Logic
             [Part.Commands] = "sstruct_* console commands missing",
             [Part.DataVersion] = "no data-version stamp or migration; buildings open as version 1",
             [Part.Backups] = "no server-side backup copies are written",
+            [Part.Reload] = "reload timing in the log, skipping of identical reloads, or the single change notice per reload is off (the reason above says which step failed); such reloads are the game's own, as before 0.9.4",
             [Part.Other] = "an unclassified hook is missing; see the warning naming it",
         };
 

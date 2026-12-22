@@ -210,14 +210,14 @@ namespace StorageStructures.UI
                 var e = copies[r.Index];
                 r.When.text = AdminPanel.WhenLabel(e.Utc + off, nowLocal);
                 r.Stacks.text = e.Stacks < 0 ? "unreadable" : AdminPanel.StacksLabel(e.Stacks);
-                r.Tag.text = AdminPanel.Tag(r.Index);
+                r.Tag.text = AdminPanel.Tag(e, r.Index);   // safe-r1 D: 'held' on a held copy
                 r.Back.color = r.Index == copySel ? new Color(1f, 0.63f, 0.24f, 0.4f) : new Color(0f, 0f, 0f, 0.2f);
             }
             var sel = copySel >= 0 && copySel < copies.Count ? copies[copySel] : null;
             panelSelected.text = copies.Count == 0 && !panelBusy ? AdminPanel.NoCopies : AdminPanel.SelectedLine(sel, nowLocal, off);
             var b = AdminPanel.Buttons(sel != null && sel.Stacks >= 0, StacksNow(), panelBusy || (confirmBox && confirmBox.activeSelf));
             restoreBtn.interactable = b.Restore; emptyBtn.interactable = b.Empty;
-            if (restoreHint) restoreHint.text = AdminPanel.RestoreHint(StacksNow());
+            if (restoreHint) restoreHint.text = AdminPanel.RestoreHint(StacksNow()) + (sel != null && sel.Held ? " " + AdminPanel.HeldNote : "");   // safe-r1 D
         }
 
         void SelectCopy(int rowSlot)

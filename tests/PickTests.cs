@@ -21,6 +21,26 @@ static class PickTests
         Check(i < 0, "RULE pick: a limit short of the first box names nothing (a wall between)");
         i = CellPick.Nearest(boxes, 0, 0, 0, 0, 0, 1, 3.0f, out d);
         Check(i >= 0 && boxes[i].Key == "Near", "pick: a limit past the first box and short of the second still names the first");
+        // real-r1: the pick starts at the player (minDist): a box the camera sits in, or one between the camera and the player, is
+        // skipped; a box the player stands in still counts; 0 = as before.
+        var packed = new List<PickBox> { B(0, 0, 0, "AroundCamera", 10, 1.0f), B(0, 0, 1.2f, "BetweenCamAndPlayer"), B(0, 0, 4, "Looked"), B(0, 0, 2.5f, "AroundPlayer", 10, 1.0f) };
+        i = CellPick.Nearest(packed, 0, 0, 0, 0, 0, 1, CellPick.MaxDistance, 2.0f, out d);
+        Check(i >= 0 && packed[i].Key == "AroundPlayer", $"RULE pick from the player: with the camera 2 m behind the player, the cell around the camera (t 0) and the one between (t 0.98) are skipped; the box the player stands in wins (got {(i < 0 ? "none" : packed[i].Key)})");
+        i = CellPick.Nearest(packed, 0, 0, 0, 0, 0, 1, CellPick.MaxDistance, 3.5f, out d);
+        Check(i >= 0 && packed[i].Key == "Looked", $"RULE pick from the player: past every near box the looked-at one wins (got {(i < 0 ? "none" : packed[i].Key)})");
+        i = CellPick.Nearest(packed, 0, 0, 0, 0, 0, 1, CellPick.MaxDistance, 0f, out d);
+        Check(i >= 0 && packed[i].Key == "AroundCamera", "pick from the player: minDist 0 = the old rule (the box around the camera wins)");
+        // real-r2 step 1b (the clause round 1 left untested): a box that BEGINS before the player and REACHES past the player is
+        // still named; one that ends before the player is not. Camera at 0, player at 2.0 along +z.
+        var reach = new List<PickBox> { B(0, 0, 2.2f, "ReachesPast", 10, 1.0f), B(0, 0, 4, "Behind") };   // ReachesPast spans 1.7..2.7
+        i = CellPick.Nearest(reach, 0, 0, 0, 0, 0, 1, CellPick.MaxDistance, 2.0f, out d);
+        Check(i >= 0 && reach[i].Key == "ReachesPast" && Math.Abs(d - 1.7f) < 1e-3f, $"RULE pick from the player: a box entered at 1.7 m that reaches to 2.7 m, past the player at 2.0 m, is still named (got {(i < 0 ? "none" : reach[i].Key)})");
+        var ends = new List<PickBox> { B(0, 0, 1.5f, "EndsBefore", 10, 0.8f), B(0, 0, 4, "Behind") };   // EndsBefore spans 1.1..1.9
+        i = CellPick.Nearest(ends, 0, 0, 0, 0, 0, 1, CellPick.MaxDistance, 2.0f, out d);
+        Check(i >= 0 && ends[i].Key == "Behind", $"RULE pick from the player: a box that ends at 1.9 m, before the player at 2.0 m, is skipped (got {(i < 0 ? "none" : ends[i].Key)})");
+        Check(CellPick.Exits(B(0, 0, 2.2f, "k", 10, 1.0f), 0, 0, 0, 0, 0, 1, 2.0f) && !CellPick.Exits(B(0, 0, 1.5f, "k", 10, 0.8f), 0, 0, 0, 0, 0, 1, 2.0f), "pick exits: inside at 2.0 for the 1.7..2.7 box, outside for the 1.1..1.9 box");
+        i = CellPick.Nearest(packed, 0, 0, 0, 0, 0, 1, CellPick.MaxDistance, out d);
+        Check(i >= 0 && packed[i].Key == "AroundCamera", "pick: the 9-argument overload is the old rule");
         i = CellPick.Nearest(boxes, 0, 0, 0, 0, 0, -1, CellPick.MaxDistance, out d);
         Check(i < 0, "RULE pick: looking away names nothing");
         i = CellPick.Nearest(boxes, 0, 0.5f, 0, 0, 0, 1, CellPick.MaxDistance, out d);
@@ -56,6 +76,15 @@ static class PickTests
         Check(CellPick.Text("Iron", "$item_iron", "Iron", "Iron", 1240) == "Iron x 1,240", "RULE pick text: 'Iron x 1,240'");
         Check(CellPick.Text(null, "$item_iron", "Iron", "Iron", 7) == "$item_iron x 7", "pick text: no localizer -> the token");
         Check(CellPick.Text("", null, "Iron", "Iron", 7) == "Iron x 7" && CellPick.Text(null, null, null, "?key", 7) == "?key x 7", "pick text: falls back to the prefab, then the key; never empty");
+        // real-r2 step 1: the label never shows markup. Seen in a client: "<#BE0505>Assassin Blood Hood x 3" and "<#9289AA>Mage Blood Drape x 1".
+        Check(CellPick.Text("<#BE0505>Assassin Blood Hood", "$item_x", "X", "X", 3) == "Assassin Blood Hood x 3", "RULE label markup: a TMP short colour tag <#RRGGBB> is stripped from the name (seen in a client)");
+        Check(CellPick.Text("<#9289AA>Mage Blood Drape", "$item_x", "X", "X", 1) == "Mage Blood Drape x 1", "RULE label markup: second seen name stripped");
+        Check(CellPick.Clean("<color=#FF0000>Red</color> <b>bold</b> <i>it</i> <size=20>big</size> <color=red>named</color>") == "Red bold it big named", "label markup: <color=...>, </color>, <b>, <i>, <size=...> and their closers are stripped");
+        Check(CellPick.Clean("Hood <#BE05") == "Hood" && CellPick.Clean("<color=#FF0000 Unclosed") == "" && CellPick.Text("<color=#FF0000 Unclosed", "$item_hood", "Hood", "Hood", 2) == "$item_hood x 2", "RULE label markup: an unclosed tag is stripped to the end of the string; an emptied name falls through to the token");
+        Check(CellPick.Clean("Sword <3 Shield") == "Sword <3 Shield" && CellPick.Clean("a < b") == "a < b" && CellPick.Clean("Key <of> Doors") == "Key <of> Doors" && CellPick.Clean("<-> arrow") == "<-> arrow",
+            "RULE label markup: a '<' followed by a space, a digit or a word that is not a TMP tag name is text and stays");
+        Check(CellPick.Clean("<#abc>x</#abc>") == "x" && CellPick.Clean("<#12345G>x") == "<#12345G>x" && CellPick.Clean("  <b> ") == "" && CellPick.Clean(null) == null && CellPick.Clean("") == "",
+            "label markup: '#' needs hex digits only; the result is trimmed; null and empty pass through");
         Check(CellPick.Text("Wood", "$item_wood", "Wood", "Wood", 1234567) == "Wood x 1,234,567" && CellPick.Text("Wood", "$item_wood", "Wood", "Wood", 0) == "Wood x 0" && CellPick.Text("Wood", "$item_wood", "Wood", "Wood", -3) == "Wood x 0",
             "pick text: millions grouped; zero shown as 0; a negative total shown as 0, never hidden");
 

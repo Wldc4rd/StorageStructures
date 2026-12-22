@@ -25,7 +25,7 @@ namespace StorageStructures
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = Names.Guid;
-        public const string Version = "0.9.3";   // 0.9.0: shown contents (Minor step: server and every client switch together). 0.9.1: cabinets (patch step, client-side look only). 0.9.2: lag round 1 (display skips identical reloads, server backup hash skip) and hover above the window (patch step). 0.9.3: item names under the crosshair, trophies on the gables, lumber in the rafters (patch step, client-side look only)
+        public const string Version = "0.9.4";   // 0.9.4: the published build after 0.9.3: write guards, the join-time item-type check, the lag fix and the section units (built and tested as test files 0.9.4 to 0.9.21, never published under those numbers). 0.9.21: release candidate 2: adds the section units (0.9.5 to 0.9.16, client-side look only). 0.9.20: release candidate: write guards (0.9.17, 0.9.18) together with lag round 4 (0.9.4: one change notice per reload). 0.9.18: write guards round 2: partial-load guard, hook self-check (test file). 0.9.17: write guards after a loss on a live server (test file). 0.9.0: shown contents (Minor step: server and every client switch together). 0.9.1: cabinets (patch step, client-side look only). 0.9.2: lag round 1 (display skips identical reloads, server backup hash skip) and hover above the window (patch step). 0.9.3: item names under the crosshair, trophies on the gables, lumber in the rafters (patch step, client-side look only)
 
         // Prefab and token names are ours alone. A prefab name is stored in every placed piece's ZDO: never rename it.
         public const string BaseChest = Names.BaseChest;   // cloned for its components; its look is replaced (Models.cs) or, as fallback, scaled
@@ -52,6 +52,11 @@ namespace StorageStructures
             harmony = new Harmony(Guid);
             Guard.PatchNested(harmony, Part.Size, typeof(Warehouse), "ContainerAwake", "ContainerLoad");
             Guard.PatchNested(harmony, Part.Guards, typeof(Warehouse), "ContainerCanBeRemoved");
+            // safe-r1: the write guard (no save of contents that were not loaded; adds and removes refused until loaded).
+            Guard.PatchNested(harmony, Part.Guards, typeof(WriteGuardHooks), "GuardAwake", "GuardLoad", "GuardSave", "GuardAddAt", "GuardAdd", "GuardAddPos", "GuardCanAdd",
+                "GuardRemove", "GuardRemoveN", "GuardRemoveOne", "GuardRemoveName", "GuardRemoveIndex", "GuardRemoveAll",
+                "GuardDestroyed", "GuardMoveAll", "GuardMoveItem", "GuardMoveItemAt", "GuardStackAll",
+                "GuardRemoveUnequipped", "GuardToGrave", "GuardInvLoad", "GuardInvLoad2");
             if (Guard.Report.Ok(Part.Guards)) Guard.PatchNested(harmony, Part.Guards, typeof(Tough), "ApplyDamagePatch");
             Guard.PatchNested(harmony, Part.DataVersion, typeof(DataGate), "AwakeStamp", "LoadStamp", "InteractGate");
             Guard.PatchNested(harmony, Part.Toughness, typeof(Tough), "AwakePatch");
@@ -67,6 +72,7 @@ namespace StorageStructures
             try { ItemManager.OnItemsRegistered += Compat.StorehouseLists.LogCount; } catch { }
             Guard.PatchNested(harmony, Part.Commands, typeof(SelfTest), "GameStart");
             Guard.PatchNested(harmony, Part.Backups, typeof(Rescue), "GameStart");   // 0.6.0 E/F: rescue RPCs (server checks admin)
+            Guard.PatchNested(harmony, Part.Guards, typeof(ItemSetCheck), "GameStart");   // safe-r3: join-time item-type check (routed RPCs + poll)
             // Always registered: each command checks DevCommands when it runs (Dev.Gate), so a client whose own file says false still
             // gets the command once the server (admin-only synced setting) turns it on. The game still treats them as cheats (IsCheat).
             Guard.Run(Part.Commands, () =>
@@ -80,6 +86,11 @@ namespace StorageStructures
                 CommandManager.Instance.AddConsoleCommand(new EvacuateCommand());
             });
             Guard.Run(Part.Backups, () => Backups.Start(this));
+            // 0.9.4 lag-r2: private game members are resolved first; if one is missing the hook is not patched at all.
+            // Lag round 4: then the two instructions in the game's Inventory.AddItem (one change notice per reload). If that fails the
+            // part says so in one ERROR line and nothing is ever held back; the timing and the skip above go on.
+            if (Guard.Run(Part.Reload, Reload.Prepare) && Guard.PatchNested(harmony, Part.Reload, typeof(Reload), "LoadWatch"))
+                Guard.Run(Part.Reload, () => ReloadOnce.Install(harmony));
             Guard.PatchLeftovers(harmony);
             Log.LogInfo($"Storage Structures {Version} loaded; tiers {string.Join("/", Capacities())}.");
             Log.LogInfo(Guard.Report.Summary(Version));
@@ -115,7 +126,9 @@ namespace StorageStructures
             Compat.SeneaL.BindDeposit(Config);  // 0.8.5: deposit buttons keep inventory mods' slot rows (client only)
             Compat.SeneaLHover.Bind(Config);    // item detail r1: SeneaL UI item card on row hover (client only, off by default)
             Compat.SeneaLRecycle.Bind(Config);  // recycle r2: [Recycling] Recycle from the storage window (client only, on by default)
+            Reload.Bind(Config);                  // 0.9.4 lag-r2: [Performance] (client only)
             Backups.Bind(Config);                 // 0.6.0 task D: [Backups] (server only)
+            ItemSetCheck.Bind(Config);            // safe-r3: [Guards] Item set check (server decides, synced, admin-only; default on; OFF logged at start)
             Settings.Bind(Config);                // step 2b: sizes, build and upgrade costs (admin-only, synced), window, self-test   // step 2a: the section table (admin-only, synced) and the client's draw settings
         }
 

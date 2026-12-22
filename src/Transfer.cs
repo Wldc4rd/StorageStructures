@@ -15,6 +15,8 @@ namespace StorageStructures
         // Run `work` as one change: one Save of the container at the end. Owner only (the window is open only for the owner).
         public static void Batch(Container c, Action work)
         {
+            // safe-r1: nothing moves while the building's contents are not loaded (the guard logs and tells the player).
+            if (!WriteGuardHooks.MayChange(c)) return;
             bool was = Dev.Loading(c);
             Dev.Loading(c) = true;
             try { work(); }

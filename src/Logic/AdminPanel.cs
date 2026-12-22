@@ -18,6 +18,7 @@ namespace StorageStructures.Logic
         public DateTime Utc;
         public int Stacks;
         public string ShaPrefix = "";
+        public bool Held;        // safe-r1 D: a held copy (kept after a sudden drop; rotation never deletes it)
     }
 
     public sealed class PanelButtons { public bool Restore, Empty; }
@@ -98,7 +99,8 @@ namespace StorageStructures.Logic
             sb.Append(ReplyMarker).Append(' ').Append(buildingId);
             foreach (var e in Order(entries))
                 sb.Append('\n').Append(e.Index.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(e.Utc.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture))
-                  .Append('\t').Append(e.Stacks.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(e.ShaPrefix ?? "");
+                  .Append('\t').Append(e.Stacks.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(e.ShaPrefix ?? "")
+                  .Append(e.Held ? "\theld" : "");
             return sb.ToString();
         }
 
@@ -119,7 +121,7 @@ namespace StorageStructures.Logic
                 if (!int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx)) continue;
                 if (!long.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long ticks) || ticks < 0 || ticks > DateTime.MaxValue.Ticks) continue;
                 if (!int.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int stacks)) continue;
-                list.Add(new CopyEntry { Index = idx, Utc = new DateTime(ticks, DateTimeKind.Utc), Stacks = stacks, ShaPrefix = p.Length > 3 ? p[3] : "" });
+                list.Add(new CopyEntry { Index = idx, Utc = new DateTime(ticks, DateTimeKind.Utc), Stacks = stacks, ShaPrefix = p.Length > 3 ? p[3] : "", Held = p.Length > 4 && p[4] == Held });
             }
             return Order(list);
         }
@@ -144,6 +146,10 @@ namespace StorageStructures.Logic
 
         public static string StacksLabel(int stacks) => stacks == 1 ? "1 stack" : stacks.ToString("N0", CultureInfo.InvariantCulture) + " stacks";
         public static string Tag(int index) => index == 0 ? Newest : "";
+        // safe-r1 D: a held copy is tagged "held" (and "newest, held" when it is also the newest).
+        public const string Held = "held";
+        public const string HeldNote = "A held copy was kept because the building lost most of its stacks at once; it is never deleted by rotation.";
+        public static string Tag(CopyEntry e, int index) => e != null && e.Held ? (index == 0 ? Newest + ", " + Held : Held) : Tag(index);
         public static string SelectedLine(CopyEntry e, DateTime nowLocal, TimeSpan utcOffset)
             => e == null ? "No copy selected." : $"Selected: {WhenLabel(e.Utc + utcOffset, nowLocal)}, {StacksLabel(e.Stacks)}";
 

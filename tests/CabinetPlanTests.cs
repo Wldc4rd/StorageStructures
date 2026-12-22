@@ -312,13 +312,13 @@ static class CabinetPlanTests
         System.Console.WriteLine($"  cab per kind: in {pkSwapped} of {pkCases} cases a kind shown without cabinets is not shown with them (another shown instead; total never worse)");
     }
 
-    // The test build is 0.9.3 (a patch step: not to be mistaken for the published 0.9.0, the 0.9.1 or the two 0.9.2 test files); network compatibility unchanged.
+    // 0.9.4 is the build published after 0.9.3; network compatibility unchanged.
     static void VersionCheck(Action<bool, string> Check)
     {
         string plugin = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../src/Plugin.cs"));
         if (!System.IO.File.Exists(plugin)) { System.Console.WriteLine("  (skip: Plugin.cs not found: " + plugin + ")"); return; }
         string src = System.IO.File.ReadAllText(plugin);
-        Check(src.Contains("public const string Version = \"0.9.3\";"), "version: Plugin.Version is 0.9.3");
+        Check(src.Contains("public const string Version = \"0.9.4\";"), "version: Plugin.Version is 0.9.4");
         Check(src.Contains("[NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Minor)]"), "version: NetworkCompatibility unchanged (EveryoneMustHaveMod, Minor)");
     }
 

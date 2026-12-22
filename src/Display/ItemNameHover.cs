@@ -70,6 +70,11 @@ namespace StorageStructures.Display
             bool windowOpen = InventoryGui.IsVisible();
             if (!cam || !CellPick.Active(DisplayConfig.ItemNames.Value, DisplayConfig.Show.Value, windowOpen, player, true)) { pickedOn = null; pickedBox = -1; text = null; return; }
             Vector3 o = cam.transform.position, dir = cam.transform.forward;
+            // real-r1: the pick starts where the camera ray passes the player (its distance to the player's eye), so a cell the
+            // third-person camera sits in or behind never wins (the label stuck to one kind in a full warehouse).
+            // real-r3 step 1: and never a box the eye is inside, or one the ray enters behind the player (CellPick.Nearest, 13 args).
+            Vector3 eye = player.GetEyePoint();
+            float minDist = Mathf.Max(0f, Vector3.Dot(eye - o, dir));
             bool solid = Physics.Raycast(o, dir, out RaycastHit hit, CellPick.MaxDistance, solidMask);
             float limit = CellPick.Limit(solid, solid ? hit.distance : 0f);
             ShelfPresenter bestP = null; int bestI = -1; float bestD = float.MaxValue;
@@ -83,17 +88,21 @@ namespace StorageStructures.Display
                 if ((p.transform.position - o).sqrMagnitude > (limit + p.Reach) * (limit + p.Reach)) continue;
                 var lo = p.transform.InverseTransformPoint(o);
                 var ld = p.transform.InverseTransformDirection(dir);
-                int i = CellPick.Nearest(table.Boxes, lo.x, lo.y, lo.z, ld.x, ld.y, ld.z, limit, out float d);
+                var le = p.transform.InverseTransformPoint(eye);
+                int i = CellPick.Nearest(table.Boxes, lo.x, lo.y, lo.z, ld.x, ld.y, ld.z, limit, minDist, le.x, le.y, le.z, out float d);
+                // real-r5 step D: a bay post in front of the picked box hides it (the label names nothing behind a post).
+                if (i >= 0 && CellPick.Blocked(table.Blocks, lo.x, lo.y, lo.z, ld.x, ld.y, ld.z, limit, minDist, le.x, le.y, le.z, d)) i = -1;
                 if (i >= 0 && d < bestD) { bestD = d; bestI = i; bestP = p; }
             }
             if (bestP == null) { pickedOn = null; pickedBox = -1; text = null; return; }
             var box = bestP.Picks.Boxes[bestI];
-            if (bestP != pickedOn || bestI != pickedBox || bestP.Picks.Revision != pickedRevision || text == null)
+            bool same = bestP == pickedOn && bestI == pickedBox && bestP.Picks.Revision == pickedRevision;
+            if (!same || text == null)
             {
                 pickedOn = bestP; pickedBox = bestI; pickedRevision = bestP.Picks.Revision;
                 string name = null;
                 try { name = Localization.instance != null && !string.IsNullOrEmpty(box.Token) ? Localization.instance.Localize(box.Token) : null; } catch { name = null; }
-                text = CellPick.Text(name, box.Token, box.Prefab, box.Key, box.Total);
+                text = CellPick.Label(bestI, false, text, CellPick.Text(name, box.Token, box.Prefab, box.Key, box.Total));
             }
             // The same box as last time: the string is kept (nothing made per pick).
         }

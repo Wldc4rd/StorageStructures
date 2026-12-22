@@ -29,6 +29,12 @@ namespace StorageStructures
         public static ConfigEntry<string> Folder;
         public static ConfigEntry<int> Keep;
         public static ConfigEntry<int> IntervalSeconds;
+        public static ConfigEntry<bool> DropGuardOn;     // safe-r1 B
+        public static ConfigEntry<int> HeldMax;
+        // safe-r1 B: the last `items` array seen per building and its stack count; restore/evacuate writes the server expects.
+        static readonly Dictionary<ZDOID, KeyValuePair<byte[], int>> seen = new Dictionary<ZDOID, KeyValuePair<byte[], int>>();
+        static readonly ExpectedWrites expected = new ExpectedWrites();
+        public static int Held;
 
         // ZDOMan.m_objectsByID (private Dictionary<ZDOID, ZDO>): every ZDO the server holds, loaded or not (game code decomp/ZDOMan.cs 91).
         static readonly HarmonyLib.AccessTools.FieldRef<ZDOMan, Dictionary<ZDOID, ZDO>> ObjectsById =
@@ -51,6 +57,10 @@ namespace StorageStructures
                 "How many copies to keep per building (oldest removed after a new one is written; a building gone from the world keeps its copies).", new AcceptableValueRange<int>(1, 100)));
             IntervalSeconds = config.Bind(Names.CfgBackups, Names.CfgBackupsInterval, 60, new ConfigDescription(
                 "At most one copy per building per this many seconds while its contents keep changing (a world save or shutdown always writes a copy if anything changed).", new AcceptableValueRange<int>(5, 3600)));
+            DropGuardOn = config.Bind(Names.CfgBackups, Names.CfgBackupsDropGuard, true,
+                "Server only: when a building suddenly loses most of its stacks (from 10 or more to none, or more than half at once) and the server did not do it itself (restore, evacuate), log a warning and keep the contents from just before as a HELD copy in the 'held' folder beside the copies. Held copies are never removed by the normal rotation; sstruct_backups lists them and sstruct_restore can put one back.");
+            HeldMax = config.Bind(Names.CfgBackups, Names.CfgBackupsHeld, DropGuard.DefaultHeld, new ConfigDescription(
+                "How many held copies to keep per building (oldest held removed first when a new one is kept).", new AcceptableValueRange<int>(1, 20)));
         }
 
         public static string Dir()
@@ -115,6 +125,7 @@ namespace StorageStructures
             if (zdo == null) return false;
             var bytes = zdo.GetByteArray(ZDOVars.s_items);
             if (bytes == null || bytes.Length < 6) return false;   // never written yet (an empty container has 6 bytes)
+            WatchDrop(zdo, bytes);
             if (!last.TryGetValue(zdo.m_uid, out var l)) last[zdo.m_uid] = l = new CopyState();
             if (!l.Seeded) SeedFromDisk(l, Journal.IdOf(zdo.m_uid.UserID, zdo.m_uid.ID));
             var now = DateTime.UtcNow;
@@ -136,6 +147,78 @@ namespace StorageStructures
                 return false;
             }
         }
+
+        // safe-r1 B: a new items array whose stacks fell sharply (DropGuard.IsDrop) and that the server did not write itself: one Warning
+        // and the PREVIOUS array kept as a held copy. Never changes the world. Any failure is logged and play goes on.
+        static void WatchDrop(ZDO zdo, byte[] bytes)
+        {
+            int now = Rescue.StacksOf(bytes);
+            bool had = seen.TryGetValue(zdo.m_uid, out var prev);
+            seen[zdo.m_uid] = new KeyValuePair<byte[], int>(bytes, now);
+            if (DropGuardOn == null || !DropGuardOn.Value) return;
+            if (!had) { WatchAcrossRestart(zdo, now); return; }
+            if (ReferenceEquals(prev.Key, bytes)) return;
+            if (!DropGuard.IsDrop(prev.Value, now)) return;
+            string id = Journal.IdOf(zdo.m_uid.UserID, zdo.m_uid.ID);
+            if (expected.IsExpected(id, DateTime.UtcNow)) return;
+            ByHash.TryGetValue(zdo.GetPrefab(), out var def);
+            Plugin.Log.LogWarning(DropGuard.WarningLine(id, def?.Prefab ?? "building", prev.Value, now, zdo.GetOwner()));
+            try { Plugin.Log.LogWarning("Storage Structures: held copy " + KeepHeld(zdo, prev.Key, id)); }
+            catch (Exception ex) { Plugin.Log.LogError($"Storage Structures: could not keep a held copy of {id}: {ex.Message} (the normal copies are unchanged)."); }
+        }
+
+        // First look at a building since the process started: its id is new after a restart (DropGuard.Predecessor), so compare
+        // with the newest copy at the same place under an older id. Reads the copy headers once per process (cached).
+        static List<BackupRecord> diskIndex;
+        static void WatchAcrossRestart(ZDO zdo, int now)
+        {
+            try
+            {
+                if (now >= DropGuard.MinStacks) return;
+                if (diskIndex == null)
+                {
+                    diskIndex = new List<BackupRecord>();
+                    foreach (var e in List()) if (e.rec != null) diskIndex.Add(e.rec);
+                }
+                ByHash.TryGetValue(zdo.GetPrefab(), out var def);
+                if (def == null) return;
+                var p = zdo.GetPosition();
+                string id = Journal.IdOf(zdo.m_uid.UserID, zdo.m_uid.ID);
+                var pred = DropGuard.Predecessor(diskIndex, def.Prefab, p.x, p.y, p.z, id,
+                    old => { var parts = old.Split('_'); return parts.Length == 2 && long.TryParse(parts[0], out long u) && uint.TryParse(parts[1], out uint n) && ZDOMan.instance.GetZDO(new ZDOID(u, n)) != null; });
+                if (pred == null || !DropGuard.IsDrop(pred.Stacks, now) || expected.IsExpected(id, DateTime.UtcNow)) return;
+                Plugin.Log.LogWarning(DropGuard.RestartLine(id, pred.Id, def.Prefab, pred.Stacks, now));
+                Plugin.Log.LogWarning("Storage Structures: held copy " + KeepHeld(zdo, pred.Items, id));
+            }
+            catch (Exception ex) { Plugin.Log.LogError($"Storage Structures: drop check after start failed for {zdo.m_uid}: {ex.Message} (play continues)."); }
+        }
+
+        // Called by restore and evacuate just before the server writes a building's items itself.
+        public static void Expect(ZDO zdo) { if (zdo != null) expected.Mark(Journal.IdOf(zdo.m_uid.UserID, zdo.m_uid.ID), DateTime.UtcNow); }
+
+        public static string HeldDir() => Path.Combine(Dir(), DropGuard.HeldFolder);
+
+        // Writes `items` as a held copy (unless an identical held copy is on disk) and prunes held copies of this building to HeldMax.
+        static string KeepHeld(ZDO zdo, byte[] items, string id)
+        {
+            string dir = HeldDir();
+            Directory.CreateDirectory(dir);
+            var files = Directory.GetFiles(dir, "*" + Journal.Extension);
+            string same = Journal.HeldOnDisk(files, id, Journal.Sha256(items), File.ReadAllBytes, out _);
+            if (same != null) return Path.GetFileName(same) + " (identical contents already held)";
+            var rec = Record(zdo, items, DateTime.UtcNow);
+            string final = Path.Combine(dir, Journal.FileName(rec.Id, rec.Utc));
+            string tmp = final + ".tmp";
+            File.WriteAllBytes(tmp, Journal.Encode(rec));
+            if (File.Exists(final)) File.Delete(final);
+            File.Move(tmp, final);
+            Held++;
+            foreach (var old in DropGuard.HeldToPrune(Directory.GetFiles(dir, "*" + Journal.Extension), id, HeldMax?.Value ?? DropGuard.DefaultHeld))
+                try { File.Delete(old); } catch (Exception ex) { Plugin.Log.LogWarning($"Backups: could not prune held {Path.GetFileName(old)}: {ex.Message}"); }
+            return $"{Path.GetFileName(final)}: {rec.Stacks} stacks kept in {dir}";
+        }
+
+        static int StacksInFile(string path) => Journal.Decode(File.ReadAllBytes(path)).Stacks;
 
         // 0.8.0 (sstruct_evacuate, Logic/EvacuateRules.cs): a copy NOW, with a three-way answer. Unlike TryCopy this never answers
         // "not due": if a verified copy of exactly these bytes is on disk (Journal.HeldOnDisk reads every copy of the building) the
@@ -226,7 +309,8 @@ namespace StorageStructures
             File.WriteAllBytes(tmp, Journal.Encode(rec));
             if (File.Exists(final)) File.Delete(final);
             File.Move(tmp, final);
-            foreach (var old in Journal.ToPrune(Directory.GetFiles(dir, "*" + Journal.Extension), rec.Id, Keep.Value))
+            // safe-r1 C: while the newest copy is empty, the newest full copy is never pruned.
+            foreach (var old in Journal.ToPrune(Directory.GetFiles(dir, "*" + Journal.Extension), rec.Id, Keep.Value, StacksInFile))
                 try { File.Delete(old); } catch (Exception ex) { Plugin.Log.LogWarning($"Backups: could not prune {Path.GetFileName(old)}: {ex.Message}"); }
             return final;
         }
@@ -238,7 +322,9 @@ namespace StorageStructures
             string dir = Dir();
             if (!Directory.Exists(dir)) return result;
             var files = new List<string>(Directory.GetFiles(dir, "*" + Journal.Extension));
-            files.Sort(StringComparer.Ordinal);
+            // safe-r1 D: held copies are listed with the others (one numbering, newest first by the time in the file name).
+            if (Directory.Exists(HeldDir())) files.AddRange(Directory.GetFiles(HeldDir(), "*" + Journal.Extension));
+            files.Sort((a, b) => StringComparer.Ordinal.Compare(Path.GetFileName(a), Path.GetFileName(b)));
             files.Reverse();
             foreach (var f in files)
             {

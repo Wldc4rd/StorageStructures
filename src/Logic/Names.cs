@@ -46,6 +46,8 @@ namespace StorageStructures.Logic
         public const string RpcSpill = "sstruct_RPC_Spill";            // 0.6.0 (E)
         public const string RpcEvacuate = "sstruct_RPC_Evacuate";      // 0.6.0 (F)
         public const string RpcDoor = "sstruct_RPC_Door";              // 0.7.0: user -> owner, wanted door state (src/Door.cs)
+        public const string RpcItemSet = "sstruct_RPC_ItemSet";        // safe-r3: client -> server, the client's sorted item-type hashes (src/ItemSetCheck.cs)
+        public const string RpcItemSetReply = "sstruct_RPC_ItemSetReply";   // safe-r3: server -> client, verdict and the missing names
 
         // Vanilla prefabs we lean on.
         public const string BaseChest = "piece_chest_wood";
@@ -60,7 +62,9 @@ namespace StorageStructures.Logic
         public const string CfgWindow = "Window", CfgWindowDistance = "Close distance";
         public const string CfgCompat = "Compatibility", CfgCompatSeneaL = "Hide SeneaL UI chest panel";
         public const string CfgDisplay = "Display", CfgDisplayShow = "Show contents", CfgDisplayDistance = "Contents distance", CfgDisplaySections = "Display sections";
-        public const string CfgBackups = "Backups", CfgBackupsOn = "Enabled", CfgBackupsFolder = "Folder", CfgBackupsKeep = "Copies per building", CfgBackupsInterval = "Seconds between copies";
+        public const string CfgBackups = "Backups", CfgBackupsOn = "Enabled", CfgBackupsFolder = "Folder", CfgBackupsKeep = "Copies per building", CfgBackupsInterval = "Seconds between copies",
+            CfgBackupsDropGuard = "Drop guard", CfgBackupsHeld = "Held copies per building";   // safe-r1 B
+        public const string CfgGuards = "Guards", CfgGuardsItemSet = "Item set check";   // safe-r3: server-synced, admin-only
 
         // Console commands.
         public const string CmdFill = "sstruct_fill", CmdStat = "sstruct_stat", CmdUpgrade = "sstruct_upgrade";

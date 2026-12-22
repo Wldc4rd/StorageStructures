@@ -1,4 +1,4 @@
-// storehouse-r1 (Part A). How ONE shown item copy is turned and scaled in its cell, as pure logic (no Unity), so the rule is
+// How ONE shown item copy is turned and scaled in its cell, as pure logic (no Unity), so the rule is
 // tested (tests/OrientTests.cs). Inputs: the item look's measured bounds in its prefab root's space (ItemLook.B.size: bx, by, bz), the
 // cell's box in footprint space (sx, sy, sz) and the slot's facing yaw (ShelfLayout.Places: 0/180 on the back rack, +-90 on side
 // racks, islands and the outside lean-tos). The presenter (src/Display/ShelfPresenter.cs) and ItemLook.Build use only this.
@@ -16,12 +16,20 @@ namespace StorageStructures.Logic
     public struct ShownPose
     {
         public float Yaw;          // degrees about up, applied to the item's holder
+        public float Pitch, Roll;  // real-r1 step 3: degrees about the item's x (pitch) and z (roll); 0 for every standing or lying pose
         public float Scale;        // uniform
         public float FootX, FootZ; // the item's horizontal extent in footprint axes after the turn, before scaling
+        public float Height;       // real-r1: the item's vertical extent after the turn, before scaling
     }
 
     public static class ShownOrient
     {
+        // real-r1 step 1: NATURAL SIZE. A shown copy is never drawn larger than the item's own ground model: the drop prefab at
+        // quality 1 has root scale exactly 1 (decomp/ItemDrop.cs 1325 SetQuality -> 1852 localScale = 1 + (q - 1) * scaleByQuality),
+        // and ItemLook.B measures that model in the root's space, so scale 1 IS the ground size. Every Fit clamps to MaxNatural
+        // whatever a caller asks (tests/OrientTests.cs); a copy may only ever shrink to fit its place.
+        public const float MaxNatural = 1f;
+
         public static ShownPose Fit(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw, float maxScale)
         {
             bool runAlongX = Math.Abs(Math.IEEERemainder(faceYaw, 180.0)) < 45.0;   // 0/180: back rack (run along x); +-90: along z
@@ -30,9 +38,74 @@ namespace StorageStructures.Logic
             bool across = runAlongX ? fz > fx + 1e-4f : fx > fz + 1e-4f;
             if (across) { yaw = faceYaw + 90f; (fx, fz) = Footprint(bx, bz, yaw); }
             float s = Math.Min(sx / Math.Max(1e-6f, fx), Math.Min(sy / Math.Max(1e-6f, by), sz / Math.Max(1e-6f, fz)));
-            s = Math.Min(s, maxScale);
-            return new ShownPose { Yaw = yaw, Scale = s, FootX = fx, FootZ = fz };
+            s = Math.Min(s, Math.Min(maxScale, MaxNatural));
+            return new ShownPose { Yaw = yaw, Scale = s, FootX = fx, FootZ = fz, Height = by };
         }
+
+        // real-r1 step 3: a HUNG copy (a bunch on a hook). A hung thing hangs by its top with its length DOWN: the look's longest axis
+        // is turned vertical (its own y already: no turn; its z: pitch 90, the +z end up; its x: roll 90, the +x end up; ties: y, then
+        // z), then yaw as given (a bunch copy faces outward from its ring), then the uniform fit of the turned extents into the box,
+        // never above MaxNatural. Which end of a prefab is its "top" (leaves or root) cannot be judged without a look in a game; the
+        // rule here is only "longest axis vertical".
+        public static ShownPose FitHung(float bx, float by, float bz, float sx, float sy, float sz, float yaw)
+        {
+            float pitch = 0f, roll = 0f, h = by, fx0 = bx, fz0 = bz;
+            if (bz > by + 1e-4f && bz >= bx - 1e-4f) { pitch = 90f; h = bz; fz0 = by; }
+            else if (bx > by + 1e-4f && bx > bz + 1e-4f) { roll = 90f; h = bx; fx0 = by; }
+            var (fx, fz) = Footprint(fx0, fz0, yaw);
+            float s = Math.Min(sx / Math.Max(1e-6f, fx), Math.Min(sy / Math.Max(1e-6f, h), sz / Math.Max(1e-6f, fz)));
+            s = Math.Min(s, MaxNatural);
+            return new ShownPose { Yaw = yaw, Pitch = pitch, Roll = roll, Scale = s, FootX = fx, FootZ = fz, Height = h };
+        }
+
+        // A HUNG GARMENT shows its broad face to the room. FitHung turns the longest axis vertical; when that is the look's x (a roll about
+        // z), the thin y then lies ALONG the run and the garment hangs edge-on to the aisle (READ from the size log: legs, belts and
+        // some helmets measure longest in x). A quarter turn more about up brings the thin side to the room: the face the look shows
+        // upward when it lies on the ground (its +y) then faces the room, as it does for the pitched (z-longest) garments.
+        public static ShownPose FitHungFace(float bx, float by, float bz, float sx, float sy, float sz, float yaw)
+        {
+            var p = FitHung(bx, by, bz, sx, sy, sz, yaw);
+            return p.Roll != 0f ? FitHung(bx, by, bz, sx, sy, sz, yaw + 90f) : p;
+        }
+
+        // The direction the look's own +y (its upward face on the ground) points after a hung pose, in footprint axes (x, z): Unity's
+        // Euler(pitch, 0, roll) then the yaw. Pure; tests check it points to the room for every armour shape.
+        public static (float x, float z) UpFaceDir(ShownPose p)
+        {
+            double pr = p.Pitch * Math.PI / 180.0, rr = p.Roll * Math.PI / 180.0, yr = p.Yaw * Math.PI / 180.0;
+            // Euler(x=pitch, y=0, z=roll) applied to (0,1,0): Unity applies z, then x, then y.
+            double x = -Math.Sin(rr), y = Math.Cos(rr), z = 0.0;
+            double y1 = y * Math.Cos(pr) - z * Math.Sin(pr), z1 = y * Math.Sin(pr) + z * Math.Cos(pr);
+            double x2 = x * Math.Cos(yr) + z1 * Math.Sin(yr), z2 = -x * Math.Sin(yr) + z1 * Math.Cos(yr);
+            return ((float)x2, (float)z2);
+        }
+
+        // real-r3 step 3: FLAT THINGS STAND ON EDGE. A look whose height (its y) is under FlatRatio of its larger horizontal side (a
+        // shield, a ward, a plate, a map, a flat gem slab: MEASURED in a full warehouse's size log) lies across a shelf like a spill;
+        // a person stands such a thing on edge in a rack, broad face to the aisle. IsFlat is the rule; FitOnEdge turns the look 90
+        // degrees about its x (pitch: its z becomes its height, its thin y goes across the shelf), its x along the run (the slot's
+        // facing yaw, no quarter turn), then the uniform fit, never above MaxNatural. Applied on SHELF cells with [Display] Size cap on
+        // (FlatOnEdge); off = Fit as round 2. Which face shows (front or back of a one-sided mesh) cannot be judged without a game.
+        public const float FlatRatio = 0.2f;
+        public static bool IsFlat(float bx, float by, float bz) => by > 0f && by < FlatRatio * Math.Max(bx, bz) - 1e-6f;
+        public static ShownPose FitOnEdge(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw)
+        {
+            var (fx, fz) = Footprint(bx, by, faceYaw);
+            float s = Math.Min(sx / Math.Max(1e-6f, fx), Math.Min(sy / Math.Max(1e-6f, bz), sz / Math.Max(1e-6f, fz)));
+            s = Math.Min(s, MaxNatural);
+            return new ShownPose { Yaw = faceYaw, Pitch = 90f, Scale = s, FootX = fx, FootZ = fz, Height = bz };
+        }
+        public const string FlatPlace = "shelf cell";
+        public static bool FlatOnEdge(float bx, float by, float bz, string place, bool on) => on && place == FlatPlace && IsFlat(bx, by, bz);
+        public const string RuleOnEdge = "on edge: a flat thing on a shelf stands on its edge, broad face to the aisle";
+
+        // real-r1 step 3: the orientation rules as data, one line each, so the tests and the design note say the same thing.
+        // Lying (shelf, crib, metal rack, rafter): longest horizontal side along the run, upright as the prefab (Fit).
+        // Standing (mead rack, larder, crate heap): yaw only, upright as the prefab (Fit; the crate adds a small per-copy yaw).
+        // Hung (hook bunch): longest axis vertical, hung by its top (FitHung).
+        // Mounted (gable trophy): faces +z, upright (GableMounts.Mount.Yaw = 0).
+        public const string RuleLying = "lying: longest horizontal side along the run, upright", RuleStanding = "standing: yaw only, upright",
+            RuleHung = "hung: longest axis vertical, hung by its top", RuleMounted = "mounted: faces +z (into the room / out over the door), upright";
 
         // The horizontal extent in footprint x and z of a box bx (its x) by bz (its z) turned `yaw` degrees about up (Unity: Euler(0,
         // yaw, 0) takes x to (cos, 0, -sin) and z to (sin, 0, cos)). Exact for multiples of 90; a bounding extent otherwise.

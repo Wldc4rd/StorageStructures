@@ -50,7 +50,7 @@ static class UnitTests
     public static void Run(Action<bool, string> Check)
     {
         // ---- Unit types
-        Check(UnitTypes.All.Length == 12 && UnitTypes.All.Select(t => t.Id).Distinct().Count() == 12 && UnitTypes.All[0].Id == UnitTypes.Shelf && UnitTypes.All.Count(t => !t.Cabinet) == 5, "catalogue: five round-2 unit types plus seven cabinets (weapon rack added), distinct ids, shelf first");
+        Check(UnitTypes.All.Length == 23 && UnitTypes.All.Select(t => t.Id).Distinct().Count() == 23 && UnitTypes.All[0].Id == UnitTypes.Shelf && UnitTypes.All.Count(t => !t.Cabinet) == 5, "catalogue: five round-2 unit types plus eighteen cabinets (food boards, meat rail, quiver tubs added in round 8; weapon rack, produce crate, tray, scroll rack, armour pegs, bar pile, tubs, trinket trays, bottle crates added), distinct ids, shelf first");
         Check(UnitTypes.Preferred("wood").Id == UnitTypes.Crib && UnitTypes.Preferred("ore").Id == UnitTypes.Bin && UnitTypes.Preferred("apothecary").Id == UnitTypes.Basket && UnitTypes.Preferred("hides").Id == UnitTypes.Rail, "RULE sections -> units: wood crib, ore bin, apothecary basket, hides rail");
         Check(UnitTypes.Preferred("onehanded").Id == UnitTypes.Shelf && UnitTypes.Preferred("nosuch").Id == UnitTypes.Shelf && UnitTypes.Preferred(null).Id == UnitTypes.Shelf, "RULE unlisted or unknown section -> shelf (nothing without a place)");
         Check(UnitTypes.All.All(t => UnitTypes.TypesFor("wood").Contains(UnitTypes.Shelf) && t.StacksPerCell >= 1 && t.CellsPerLevel >= 1 && t.ModelsFull >= 1), "every section may fall back to the shelf; every type has positive capacity");

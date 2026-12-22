@@ -92,7 +92,7 @@ static class Program
         for (int r = 0; r < 20; r++) bi.Rebuild(big);
         sw.Stop();
         Check(bi.Models == 600 && bi.Stacks == 2400, "2,400 stacks -> 600 models");
-        System.Console.WriteLine($"  rebuild of 2,400 stacks: {sw.Elapsed.TotalMilliseconds / 20:F2} ms on the build machine (server CPU, .NET 10, not Unity Mono; indicative only)");
+        System.Console.WriteLine($"  rebuild of 2,400 stacks: {sw.Elapsed.TotalMilliseconds / 20:F2} ms on the build machine, (server CPU, .NET 10, not Unity Mono; indicative only)");
 
         LogicTests.Run(Check);   // step 2b
         FixTests.RunA(Check);    // 0.4.0 task A
@@ -127,7 +127,32 @@ static class Program
         PerfTests.Run(Check);          // perf-r1: identical reloads keep the index; real changes always rebuild
         RackTests.Run(Check);          // weapon racks r1: unit, arrangement, routing, never worse
         PickTests.Run(Check);          // wow-r1 step 2: the item under the crosshair (ray vs cell boxes, limit, switch, text)
+        WriteGuardTests.Run(Check);    // safe-r1 A: the owner never writes contents it did not load
+        DropGuardTests.Run(Check);     // safe-r1 B-D: drop guard, held copies, rotation keeps the last full copy
+        GuardWiringTests.Run(Check);   // safe-r1: the guards' game-side wiring pinned in the source
+        HookRulesTests.Run(Check);     // safe-r2: the hooks' decisions as plain C
+        ItemSetTests.Run(Check);       // safe-r3: join-time item-type check (rule, client state machine, server verdict, texts)
         ExtrasTests.Run(Check);        // wow-r1 steps 3-5: trophies on the gables, lumber in the rafters, produce on hooks, planner extras
+        ReloadTests.Run(Check);        // lag-r2: reload meter, identical-reload skip
+        ReloadSplitTests.Run(Check);   // lag-r3: the log-only split of a reload, the meter line, the marker rule
+        ReloadExplainTests.Run(Check); // lag-r3: what refused, for the log
+        ReloadOnceTests.Run(Check);    // lag round 4: one change notice per reload (the hold, the flow, the real Inventory)
+        RealTests.Run(Check);          // real-r1 step 2: kind classes, produce crates, bunches on hooks, hook head height and aisle centre, never worse
+        RealTests2.Run(Check);         // real-r2 step 2: drawn-size cap per place, boxed shared-model kinds, switch, never worse, label
+        CardTests.Run(Check);          // real-r3 step 2: the picture card on each boxed crate
+        FlatTests.Run(Check);          // real-r3 step 3: flat kinds on edge, cap holes closed
+        LightTests.Run(Check);         // real-r3 step 4: a lantern in every aisle
+        R4Tests.Run(Check);            // real-r4: every drawn place has a size rule; jewels in trays
+        R5Tests.Run(Check);
+        R6Tests.Run(Check);            // real-r6: combined containers (scroll racks), irregular crates, label boxes
+        R7Tests.Run(Check);            // real-r7: family shelves (tubs, trinket trays, bottle crates), counts of a full warehouse
+        R8Tests.Run(Check);            // real-r8: parchment rolls, tags on wood, food and arrows in vessels, dev look stock
+        R9Tests.Run(Check);            // real-r9: layout pins, hung garment detail and folded fallback, emission cap, weapons stood and hung
+        R10Tests.Run(Check);           // real-r10: round 9 pins, cloth folds with a baked tint, the bright cap at its cause, shields leaning
+        R11Tests.Run(Check);           // section units: the 1 m grid, the unit catalogue, the packer, deposits and restructuring, drawing and picking
+        R12Tests.Run(Check);           // round 12: a unit for every storehouse store (orphan count, new units, routing)
+        LabelTests.Run(Check);         // real-r3 step 1: the stuck crosshair label (eye inside a box, behind the view, empty when nothing)
+        RealTests3.Run(Check);         // real-r2 step 4: bunch kinds' bulk in produce crates; off = round 1; never worse; label
         System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");
         return fails == 0 ? 0 : 1;
     }

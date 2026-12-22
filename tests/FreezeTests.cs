@@ -26,6 +26,8 @@ static class FreezeTests
         Check(Names.ZdoDoor == "sstruct_door" && Names.ZdoKeys.Contains("sstruct_door") && Names.RpcDoor == "sstruct_RPC_Door", "FREEZE 0.7.0 door key sstruct_door and RPC sstruct_RPC_Door");
         Check(Names.PlayerPins == "sstruct_pins", "FREEZE player custom data key sstruct_pins");
         Check(Names.RpcUpgrade == "sstruct_RPC_Upgrade", "FREEZE RPC sstruct_RPC_Upgrade");
+        Check(Names.RpcItemSet == "sstruct_RPC_ItemSet" && Names.RpcItemSetReply == "sstruct_RPC_ItemSetReply" && Names.CfgGuards == "Guards" && Names.CfgGuardsItemSet == "Item set check",
+            "FREEZE safe-r3 RPC names sstruct_RPC_ItemSet / sstruct_RPC_ItemSetReply and the [Guards] Item set check key");
         Check(Names.RpcBackups == "sstruct_RPC_Backups" && Names.RpcBackupsReply == "sstruct_RPC_BackupsReply" && Names.RpcRestore == "sstruct_RPC_Restore"
             && Names.RpcSpill == "sstruct_RPC_Spill" && Names.RpcEvacuate == "sstruct_RPC_Evacuate", "FREEZE 0.6.0 RPC names");
         Check(Names.BaseChest == "piece_chest_wood" && Names.Crate == "CargoCrate", "FREEZE vanilla prefabs piece_chest_wood / CargoCrate");

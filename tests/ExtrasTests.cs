@@ -30,7 +30,7 @@ static class ExtrasTests
     // hook per kind across produce and seeds, most plentiful first; off = the plan as before; never worse.
     static void HooksTest(Action<bool, string> Check)
     {
-        var want = new Dictionary<Size, int> { [Size.Shed] = 0, [Size.Storehouse] = 12, [Size.Warehouse] = 40 };
+        var want = new Dictionary<Size, int> { [Size.Shed] = 0, [Size.Storehouse] = 8, [Size.Warehouse] = 24 };   // real-r1: 12 / 40 less the aisle centres
         foreach (var (s, w, h, d, top) in UnitTests.Sizes)
         {
             float lid = Lid(w, h);
@@ -81,10 +81,10 @@ static class ExtrasTests
         }
         // The head-room rule on its own: a shed with a top shelf lid pushed to the ties' height gives no hooks (the bottom would hang at
         // 1.38 m); the storehouse with a lower lid (ties at the eave) gives hooks; a lid high enough to lift the bottom above HeadClear gives some.
-        Check(!HookPlan.HeadRoom(1.89f) && HookPlan.HeadRoom(1.90f) && !HookPlan.HeadRoom(1.38f) && HookPlan.HeadRoom(3.13f),
-            "RULE hooks head room: a hook's bottom must be 1.8 m above the floor top (1.89 no, 1.90 yes; the shed's would be 1.38: none; the warehouse's 3.13: yes)");
-        Check(HookPlan.Hooks(Size.Shed, 4, 3, 4, 1.85f).Count == 0 && HookPlan.Hooks(Size.Storehouse, 6, 4, 8, 2.45f).Count == 12 && Math.Abs(HookPlan.Hooks(Size.Storehouse, 6, 4, 8, 2.45f)[0].Cy - HookPlan.Hooks(Size.Storehouse, 6, 4, 8, 2.45f)[0].Sy / 2f - 1.93f) < 1e-3f,
-            "hooks head room: the shed gets none (its ties are too low); the storehouse's hooks hang with their bottom at 1.93 m");
+        Check(!HookPlan.HeadRoom(1.99f) && HookPlan.HeadRoom(2.00f) && !HookPlan.HeadRoom(1.38f) && HookPlan.HeadRoom(3.13f),
+            "RULE hooks head room: a hook's bottom must be 1.9 m above the floor top (real-r1; 1.99 no, 2.00 yes; the shed's would be 1.4: none; the warehouse's 3.2: yes)");
+        Check(HookPlan.Hooks(Size.Shed, 4, 3, 4, 1.85f).Count == 0 && HookPlan.Hooks(Size.Storehouse, 6, 4, 8, 2.45f).Count == 8 && Math.Abs(HookPlan.Hooks(Size.Storehouse, 6, 4, 8, 2.45f)[0].Cy - HookPlan.Hooks(Size.Storehouse, 6, 4, 8, 2.45f)[0].Sy / 2f - 2.02f) < 1e-3f,
+            "hooks head room: the shed gets none (its ties are too low); the storehouse's hooks hang with their bottom at 2.02 m");
         Check(HookPlan.Sections.SequenceEqual(new[] { "produce", "seeds" }), "hooks: the sections are produce and seeds (the live storehouse's bulk: barley, carrots, flax, turnips, onions and seeds)");
     }
 

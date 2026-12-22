@@ -17,11 +17,35 @@ using System.Collections.Generic;
 
 namespace StorageStructures.Logic
 {
-    public struct CopyBox { public float Cx, Cy, Cz, Sx, Sy, Sz; }
+    public struct CopyBox { public float Cx, Cy, Cz, Sx, Sy, Sz; public float Yaw; public float Tilt; }   // Tilt: a turn in the picture's own plane (a pinned tag hangs a little askew)   // Yaw: real-r1, a per-copy turn added to the slot's facing (a heap is not a parade)
 
     public static class CabinetArrange
     {
         public const string Lie = "lie", Heap = "heap", Rows = "rows", Hang = "hang", Rack = "rack";
+        // real-r1 step 2: an open produce crate: copies heaped INSIDE the crate's sides (the box is the crate's inner room above its
+        // bottom board): up to four on the floor two by two, then up to four more on them on the same grid, each turned a little
+        // differently (CrateYaws) so the heap reads as loose produce, never as one scaled-up fruit (the natural-size rule caps each).
+        public const string Crate = "crate";
+        // The scroll rack's pigeonholes: rolls drawn as furniture parts (ScrollRack.RollParts), never item copies; Boxes gives none.
+        public const string Scroll = "scroll";
+        // ARMOUR PEGS at the front: the pole sits PegIn from the rack's front edge (not mid-depth behind the post line), and the pieces
+        // hang from it in the front of the cell, so the aisle lanterns light their faces. The hang boxes of Boxes(Hang), moved toward the
+        // room and PegDepth deep, still inside the cell.
+        public const float PegIn = 0.16f, PegDepth = 0.24f;
+        public static List<CopyBox> FrontHang(int n, float sx, float sy, float sz, float faceYaw)
+        {
+            bool ax = RunAlongX(faceYaw);
+            double r = faceYaw * Math.PI / 180.0;
+            float f = ax ? (float)Math.Round(Math.Cos(r)) : (float)Math.Round(Math.Sin(r));
+            if (f == 0f) f = 1f;
+            float dep = ax ? sz : sx, d = Math.Min(PegDepth, dep);
+            var L = Boxes(Hang, n, ax ? sx : d / 0.8f, sy, ax ? d / 0.8f : sz, ax);
+            float c = f * Math.Max(0f, Math.Min(dep / 2f - PegIn, (dep - d) / 2f));
+            for (int i = 0; i < L.Count; i++) { var q = L[i]; if (ax) q.Cz += c; else q.Cx += c; L[i] = q; }
+            return L;
+        }
+
+        public static readonly float[] CrateYaws = { 0f, 25f, -20f, 40f, -35f, 15f, -10f, 30f };
         public const int MaxCopies = 8;
 
         // Whether a cell on a slot facing `faceYaw` runs along footprint x (0/180: back racks) or z (+-90: side racks, islands, lean-tos).
@@ -80,12 +104,28 @@ namespace StorageStructures.Logic
                         raw.Add((0f, 0f, (k + 0.5f) * H / n - H / 2f, len, dep / 2f, H / n));
                     break;
                 }
+                case Crate:
+                {
+                    int k0 = Math.Min(4, n), k1 = n - k0;
+                    int layers = k1 > 0 ? 2 : 1;
+                    float h = H / layers;
+                    for (int k = 0; k < k0; k++)
+                        raw.Add(((k % 2 - 0.5f) * len / 2f, (k / 2 - 0.5f) * dep / 2f, h / 2f - H / 2f, len / 2f, dep / 2f, h));
+                    for (int k = 0; k < k1; k++)
+                        raw.Add(((k % 2 - 0.5f) * len / 2f, (k / 2 - 0.5f) * dep / 2f, 1.5f * h - H / 2f, len / 2f, dep / 2f, h));
+                    break;
+                }
                 default: return L;
             }
+            int i = 0;
             foreach (var b in raw)
+            {
+                float yaw = arrange == Crate ? CrateYaws[i % CrateYaws.Length] : 0f;
+                i++;
                 L.Add(runAlongX
-                    ? new CopyBox { Cx = b.a, Cy = b.u, Cz = b.c, Sx = b.sa, Sy = b.su, Sz = b.sc }
-                    : new CopyBox { Cx = b.c, Cy = b.u, Cz = b.a, Sx = b.sc, Sy = b.su, Sz = b.sa });
+                    ? new CopyBox { Cx = b.a, Cy = b.u, Cz = b.c, Sx = b.sa, Sy = b.su, Sz = b.sc, Yaw = yaw }
+                    : new CopyBox { Cx = b.c, Cy = b.u, Cz = b.a, Sx = b.sc, Sy = b.su, Sz = b.sa, Yaw = yaw });
+            }
             return L;
         }
     }

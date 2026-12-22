@@ -68,5 +68,88 @@ static class OrientTests
                     }
         Check(bad == 0, $"RULE {n} poses: the longer horizontal side always lies along the run ({bad} across)");
         Check(badFit == 0, $"RULE {n} poses: every turned, scaled look fits its cell ({badFit} poke out)");
+        Natural(Check);
+        Hung(Check);
+    }
+
+    // real-r1 step 3: orientation rules. Hung: the longest axis goes vertical (pitch for z, roll for x, none for y), the fit uses the
+    // turned extents, never above natural size; lying and standing poses keep pitch and roll 0; the rules are named as data.
+    static void Hung(Action<bool, string> Check)
+    {
+        var p = ShownOrient.FitHung(0.1f, 0.1f, 0.5f, 0.35f, 0.35f, 0.35f, 0f);   // long in its z (a carrot lying along z in its prefab)
+        Check(Math.Abs(p.Pitch - 90f) < 1e-4f && p.Roll == 0f && Math.Abs(p.Height - 0.5f) < 1e-4f && Math.Abs(p.Scale - 0.7f) < 1e-3f,
+            $"RULE hung: a look long in its z is pitched 90 so it hangs lengthwise (pitch {p.Pitch}, height {p.Height:F2}, scale {p.Scale:F2} = 0.35 / 0.5)");
+        p = ShownOrient.FitHung(0.6f, 0.1f, 0.1f, 0.35f, 0.35f, 0.35f, 30f);     // long in its x
+        Check(p.Pitch == 0f && Math.Abs(p.Roll - 90f) < 1e-4f && Math.Abs(p.Height - 0.6f) < 1e-4f && Math.Abs(p.Yaw - 30f) < 1e-4f,
+            $"RULE hung: a look long in its x is rolled 90 (roll {p.Roll}); the given yaw is kept ({p.Yaw})");
+        p = ShownOrient.FitHung(0.1f, 0.4f, 0.1f, 0.35f, 0.35f, 0.35f, 0f);      // already tall
+        Check(p.Pitch == 0f && p.Roll == 0f && Math.Abs(p.Height - 0.4f) < 1e-4f, "RULE hung: a look already tallest in its y is not turned");
+        p = ShownOrient.FitHung(0.3f, 0.3f, 0.3f, 0.35f, 0.35f, 0.35f, 0f);      // a cube
+        Check(p.Pitch == 0f && p.Roll == 0f && Math.Abs(p.Scale - 1f) < 1e-6f, "RULE hung: a square look is not turned and stays at natural size");
+        // Property: the turned extents fit the box; the scale never above 1; the vertical extent is the longest side.
+        int bad = 0, n = 0;
+        float[] dims = { 0.05f, 0.2f, 0.5f, 1.2f };
+        foreach (float bx in dims) foreach (float by in dims) foreach (float bz in dims) foreach (float yaw in new[] { 0f, 45f, 120f })
+        {
+            n++;
+            var q = ShownOrient.FitHung(bx, by, bz, 0.35f, 0.35f, 0.35f, yaw);
+            float longest = Math.Max(bx, Math.Max(by, bz));
+            if (Math.Abs(q.Height - longest) > 1e-4f) bad++;
+            if (q.Scale > 1f + 1e-6f || q.Height * q.Scale > 0.35f + 1e-4f || q.FootX * q.Scale > 0.35f + 1e-4f || q.FootZ * q.Scale > 0.35f + 1e-4f) bad++;
+            if ((q.Pitch != 0f && q.Roll != 0f)) bad++;
+        }
+        Check(bad == 0, $"RULE hung: {n} looks: the longest side hangs vertical, the turned look fits the box at scale <= 1, never both a pitch and a roll ({bad} bad)");
+        var lying = ShownOrient.Fit(0.25f, 0.2f, 1.5f, 1.0f, 0.4f, 0.5f, 0f, 1f);
+        Check(lying.Pitch == 0f && lying.Roll == 0f && Math.Abs(lying.Height - 0.2f) < 1e-4f, "RULE lying / standing: Fit never pitches or rolls (a log lies as its prefab lies; a bottle stands as its prefab stands)");
+        Check(ShownOrient.RuleLying.StartsWith("lying: longest horizontal side along the run") && ShownOrient.RuleStanding.StartsWith("standing: yaw only") && ShownOrient.RuleHung.StartsWith("hung: longest axis vertical") && ShownOrient.RuleMounted.StartsWith("mounted: faces +z"),
+            "orientation rules named as data: lying, standing, hung, mounted");
+        // Mounted: every gable mount faces +z (into the room from the back gable; out over the door).
+        bool faces = true;
+        foreach (var (s, w, h, d, top) in UnitTests.Sizes) foreach (var m in GableMounts.For(s, w, h, d, ShelfLayout.LevelY(ShelfLayout.Levels(w, h) - 1) + ShelfLayout.SlotH)) if (m.Yaw != 0f) faces = false;
+        Check(faces, "RULE mounted: every gable mount's trophy faces +z (yaw 0), upright");
+    }
+
+    // real-r1 step 1: NATURAL SIZE. A copy is never drawn larger than the ground model (scale 1 = the quality-1 drop prefab, whose
+    // root scale the game sets to exactly 1: decomp/ItemDrop.cs 1852), whatever a caller asks; the presenter's Build has no scale
+    // argument any more (source pin); the dev size log gives one line per kind, capped.
+    static void Natural(Action<bool, string> Check)
+    {
+        Check(Math.Abs(ShownOrient.MaxNatural - 1f) < 1e-6f, "RULE natural size: MaxNatural is 1 (the ground model at quality 1)");
+        // A tiny look in a huge box with a caller asking for 10x: still 1.
+        var p = ShownOrient.Fit(0.05f, 0.05f, 0.05f, 2f, 2f, 2f, 0f, 10f);
+        Check(p.Scale <= 1f + 1e-6f, $"RULE natural size: a caller asking maxScale 10 still gets at most 1 (got {p.Scale:F2})");
+        int over = 0, n = 0;
+        foreach (float ms in new[] { 0.5f, 1f, 1.5f, 4f, float.MaxValue })
+            foreach (float b in new[] { 0.02f, 0.1f, 0.4f, 1f })
+                foreach (float box in new[] { 0.3f, 0.5f, 1f, 3f })
+                    foreach (float yaw in new[] { 0f, 90f, 180f, -90f })
+                    {
+                        n++;
+                        var q = ShownOrient.Fit(b, b * 0.7f, b * 1.3f, box, box, box, yaw, ms);
+                        if (q.Scale > 1f + 1e-6f) over++;
+                        if (ms < 1f && q.Scale > ms + 1e-6f) over++;   // a smaller cap is still honoured
+                    }
+        Check(over == 0, $"RULE natural size: {n} fits, none above 1 and none above a smaller cap ({over} over)");
+        // Source pin: ItemLook.Build fits with MaxNatural and no call site in the presenter passes a scale of its own.
+        string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../src/Display/"));
+        if (System.IO.File.Exists(root + "ItemLook.cs") && System.IO.File.Exists(root + "ShelfPresenter.cs"))
+        {
+            string look = System.IO.File.ReadAllText(root + "ItemLook.cs"), pres = System.IO.File.ReadAllText(root + "ShelfPresenter.cs");
+            Check(look.Contains("ShownOrient.MaxNatural);") && look.Contains("public int Build(Transform parent, Vector3 boxSize, float yaw, int variant, string place, bool hang = false, bool face = false, bool onEdge = false)"),
+                "RULE natural size: ItemLook.Build fits with ShownOrient.MaxNatural and takes no scale argument");
+            int calls = 0, withScale = 0;
+            foreach (var line in pres.Split('\n'))
+                if (line.Contains("look.Build(")) { calls++; if (System.Text.RegularExpressions.Regex.IsMatch(line, @"look\.Build\([^;]*,\s*1f\s*,")) withScale++; }
+            Check(calls >= 6 && withScale == 0, $"RULE natural size: every presenter Build call ({calls}) names its place type and passes no scale ({withScale} with)");
+        }
+        else System.Console.WriteLine("  (skip: src/Display not found for the source pin)");
+        // The dev size log: one line per kind, capped, invariant text.
+        var seen = new System.Collections.Generic.HashSet<string>();
+        Check(SizeLog.Take(seen, "Raspberry") && !SizeLog.Take(seen, "Raspberry") && SizeLog.Take(seen, "Carrot") && !SizeLog.Take(seen, null) && !SizeLog.Take(null, "x"),
+            "size log: a kind is logged once; null or no set never");
+        for (int i = 0; i < SizeLog.Cap + 10; i++) SizeLog.Take(seen, "k" + i);
+        Check(seen.Count == SizeLog.Cap && !SizeLog.Take(seen, "one more"), $"RULE size log: capped at {SizeLog.Cap} kinds a session");
+        string l = SizeLog.Line("Raspberry", 0.2345f, 0.1f, 0.3f, 0.35f, 0.4f, 0.35f, 1f, "hook");
+        Check(l == "Shown size: Raspberry measures 0.235 x 0.100 x 0.300 m (x/y/z, ground model at quality 1); fitted into 0.35 x 0.40 x 0.35 m at scale 1.000 on a hook.", "size log line: prefab, bounds, box, scale, place (invariant): " + l);
     }
 }
