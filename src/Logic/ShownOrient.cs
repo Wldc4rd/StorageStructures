@@ -10,6 +10,7 @@
 // it lies ALONG the run (on the rails); a square look keeps the facing. The scale is taken from the TURNED footprint. Yaw only: a look
 // whose longest side is vertical in its prefab stays upright (laying it down needs a pitch and a look in a client; not guessed).
 using System;
+using System.Collections.Generic;
 
 namespace StorageStructures.Logic
 {
@@ -68,6 +69,27 @@ namespace StorageStructures.Logic
             return p.Roll != 0f ? FitHung(bx, by, bz, sx, sy, sz, yaw + 90f) : p;
         }
 
+        // ALONG THE WALL: a long broad thing (a great bow) flat on a wall: its longest axis along the run, its thinnest away from the wall.
+        public static ShownPose FitAlongWall(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw)
+        {
+            // Thin in y (as things lie on the ground): z along (roll 90 stands x up, then a quarter turn) or x along (pitch 90 stands z up).
+            // Thin in x or z: it is upright already, only turned.
+            float pitch = 0f, roll = 0f, yaw = faceYaw, ex = bx, ey = by, ez = bz;
+            if (by <= bx && by <= bz) { if (bz >= bx) { roll = 90f; ex = by; ey = bx; yaw += 90f; } else { pitch = 90f; ey = bz; ez = by; } }
+            else if (bx < bz) yaw += 90f;
+            var (fx, fz) = Footprint(ex, ez, yaw);
+            float s = Math.Min(MaxNatural, Math.Min(sx / Math.Max(1e-6f, fx), Math.Min(sy / Math.Max(1e-6f, ey), sz / Math.Max(1e-6f, fz))));
+            return new ShownPose { Yaw = yaw, Pitch = pitch, Roll = roll, Scale = s, FootX = fx, FootZ = fz, Height = ey };
+        }
+
+        // AS WORN: a thing measured in the wearer's own frame (a helmet: y up, z to the front): its front to the room, never turned a quarter to lie along the run.
+        public static ShownPose FitFacing(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw)
+        {
+            var (fx, fz) = Footprint(bx, bz, faceYaw);
+            float s = Math.Min(MaxNatural, Math.Min(sx / Math.Max(1e-6f, fx), Math.Min(sy / Math.Max(1e-6f, by), sz / Math.Max(1e-6f, fz))));
+            return new ShownPose { Yaw = faceYaw, Scale = s, FootX = fx, FootZ = fz, Height = by };
+        }
+
         // The direction the look's own +y (its upward face on the ground) points after a hung pose, in footprint axes (x, z): Unity's
         // Euler(pitch, 0, roll) then the yaw. Pure; tests check it points to the room for every armour shape.
         public static (float x, float z) UpFaceDir(ShownPose p)
@@ -80,14 +102,15 @@ namespace StorageStructures.Logic
             return ((float)x2, (float)z2);
         }
 
-        // real-r3 step 3: FLAT THINGS STAND ON EDGE. A look whose height (its y) is under FlatRatio of its larger horizontal side (a
+        // real-r3 step 3: FLAT THINGS STAND ON EDGE. A look whose height (its y) is under FlatRatio of its SMALLER horizontal side (against
+        // the larger one a bar, 0.31 x 0.12 x 0.62 m, was "flat" and stood on its end; a long thing lies) (a
         // shield, a ward, a plate, a map, a flat gem slab: MEASURED in a full warehouse's size log) lies across a shelf like a spill;
         // a person stands such a thing on edge in a rack, broad face to the aisle. IsFlat is the rule; FitOnEdge turns the look 90
         // degrees about its x (pitch: its z becomes its height, its thin y goes across the shelf), its x along the run (the slot's
         // facing yaw, no quarter turn), then the uniform fit, never above MaxNatural. Applied on SHELF cells with [Display] Size cap on
         // (FlatOnEdge); off = Fit as round 2. Which face shows (front or back of a one-sided mesh) cannot be judged without a game.
         public const float FlatRatio = 0.2f;
-        public static bool IsFlat(float bx, float by, float bz) => by > 0f && by < FlatRatio * Math.Max(bx, bz) - 1e-6f;
+        public static bool IsFlat(float bx, float by, float bz) => by > 0f && by < FlatRatio * Math.Min(bx, bz) - 1e-6f;
         public static ShownPose FitOnEdge(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw)
         {
             var (fx, fz) = Footprint(bx, by, faceYaw);
@@ -95,8 +118,40 @@ namespace StorageStructures.Logic
             s = Math.Min(s, MaxNatural);
             return new ShownPose { Yaw = faceYaw, Pitch = 90f, Scale = s, FootX = fx, FootZ = fz, Height = bz };
         }
+        // UPSIDE DOWN. A tall model whose top is a broad flat face and whose foot is a tip was made or turned head down (a totem dressed on a held
+        // item's axes): on a shelf it is turned over and stands on the broad face. From the model's own points (x, y, z triples in its root
+        // space): the outline of the points in the lowest and the highest EndSlice of the height. All must hold: taller than wide; the top
+        // outline at least FlipRatio times the foot's; the points at the very top (FaceSlice) already span FaceShare of that outline (a flat
+        // face: a mushroom's dome or a flower does not). No points (a mesh the game does not let us read) = left as it is.
+        public const float EndSlice = 0.12f, FaceSlice = 0.03f, FlipRatio = 2.5f, FaceShare = 0.6f;
+        public static bool HeadDown(IReadOnlyList<float> p)
+        {
+            if (p == null || p.Count < 24) return false;
+            float x0 = float.MaxValue, x1 = float.MinValue, y0 = float.MaxValue, y1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue;
+            for (int i = 0; i + 2 < p.Count; i += 3) { x0 = Math.Min(x0, p[i]); x1 = Math.Max(x1, p[i]); y0 = Math.Min(y0, p[i + 1]); y1 = Math.Max(y1, p[i + 1]); z0 = Math.Min(z0, p[i + 2]); z1 = Math.Max(z1, p[i + 2]); }
+            float h = y1 - y0;
+            if (h <= Math.Max(x1 - x0, z1 - z0)) return false;
+            float foot = Outline(p, y0 - 1f, y0 + EndSlice * h), top = Outline(p, y1 - EndSlice * h, y1 + 1f), face = Outline(p, y1 - FaceSlice * h, y1 + 1f);
+            return top > 0f && top >= FlipRatio * foot && face >= FaceShare * top;
+        }
+        // Where a thing simply stands as itself (never a mounted trophy, a hung or a worn thing).
+        public static bool MayTurnOver(string place) => place == FlatPlace || place == SizeCap.SamplePlace || place == StoreUnits.IdolCab + " cell";
+        static float Outline(IReadOnlyList<float> p, float lo, float hi)
+        {
+            float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue; bool any = false;
+            for (int i = 0; i + 2 < p.Count; i += 3) if (p[i + 1] >= lo && p[i + 1] <= hi) { any = true; x0 = Math.Min(x0, p[i]); x1 = Math.Max(x1, p[i]); z0 = Math.Min(z0, p[i + 2]); z1 = Math.Max(z1, p[i + 2]); }
+            return any ? (x1 - x0) * (z1 - z0) : 0f;
+        }
+
         public const string FlatPlace = "shelf cell";
         public static bool FlatOnEdge(float bx, float by, float bz, string place, bool on) => on && place == FlatPlace && IsFlat(bx, by, bz);
+        // THE SIZE AND TURN AT A PLACE where a thing simply stands or lies: the place's box cut by its size cap (SizeCap), then on edge when flat, else as it is.
+        // The presenter draws by it (ItemLook.PoseIn) and the heap of unsorted goods takes its sizes from it (RealSize.LooseScale): one rule, no copy.
+        public static ShownPose AtPlace(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw, string place, bool cap, bool onEdge = false)
+        {
+            var c = SizeCap.Apply(sx, sy, sz, place, cap);
+            return onEdge || FlatOnEdge(bx, by, bz, place, cap) ? FitOnEdge(bx, by, bz, c.x, c.y, c.z, faceYaw) : Fit(bx, by, bz, c.x, c.y, c.z, faceYaw, MaxNatural);
+        }
         public const string RuleOnEdge = "on edge: a flat thing on a shelf stands on its edge, broad face to the aisle";
 
         // real-r1 step 3: the orientation rules as data, one line each, so the tests and the design note say the same thing.
@@ -105,7 +160,7 @@ namespace StorageStructures.Logic
         // Hung (hook bunch): longest axis vertical, hung by its top (FitHung).
         // Mounted (gable trophy): faces +z, upright (GableMounts.Mount.Yaw = 0).
         public const string RuleLying = "lying: longest horizontal side along the run, upright", RuleStanding = "standing: yaw only, upright",
-            RuleHung = "hung: longest axis vertical, hung by its top", RuleMounted = "mounted: faces +z (into the room / out over the door), upright";
+            RuleHung = "hung: longest axis vertical, hung by its top", RuleMounted = "mounted: faces +z (into the room / out over the door), as on the game's item stand (TrophyPose)";
 
         // The horizontal extent in footprint x and z of a box bx (its x) by bz (its z) turned `yaw` degrees about up (Unity: Euler(0,
         // yaw, 0) takes x to (cos, 0, -sin) and z to (sin, 0, cos)). Exact for multiples of 90; a bounding extent otherwise.

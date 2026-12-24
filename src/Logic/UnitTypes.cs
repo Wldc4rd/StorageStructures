@@ -27,6 +27,11 @@ namespace StorageStructures.Logic
         public bool Cabinet;          // cabinets r1: chosen per kind by CabinetFamilies, never by a section's TypesFor list
         public bool Fill;             // a combined container: its kinds share as few bays as hold them (the planner does not spread it)
         public int MinModels;         // copies a stocked cell never shows fewer of (0 = the usual 1); a pile is never one bar alone
+        public int MaxCopies = 8;     // the most copies a cell of this type ever draws
+        public bool OnePerStack;      // a copy stands for one stack (worn things): never more copies than stacks, all of them while they fit
+        public int Span;              // > 0: a cell runs over the whole width of the unit (this many metres), not one metre
+        public int ByUnits, UnitsFull; // > 0: the copies follow the UNITS the cell stands for (RealSize.Copies), at most ByUnits, full at UnitsFull
+        public bool GemsOnly;         // ... for gems only; the other goods of the unit keep the usual count
         public bool Hang;             // copies hung by their top (ShownOrient.FitHung), not standing
     }
 
@@ -40,7 +45,7 @@ namespace StorageStructures.Logic
 
         public static readonly UnitType[] All =
         {
-            new UnitType { Id = Shelf,  Title = "Shelf rack",   CellsPerLevel = 2, StacksPerCell = 1, ModelsFull = 1, PreferOutside = false, CellFillH = 0.9f, Upright = true },
+            new UnitType { Id = Shelf,  Title = "Shelf rack",   CellsPerLevel = 2, StacksPerCell = 1, ModelsFull = 1, PreferOutside = false, CellFillH = 0.9f, Upright = true, ByUnits = RealSize.ShelfGems, UnitsFull = RealSize.GemFull, GemsOnly = true },
             new UnitType { Id = Crib,   Title = "Timber crib",  CellsPerLevel = 1, StacksPerCell = 8, ModelsFull = 2, PreferOutside = true,  CellFillH = 0.9f, Upright = true },
             new UnitType { Id = Bin,    Title = "Bin",          CellsPerLevel = 1, StacksPerCell = 8, ModelsFull = 2, PreferOutside = true,  CellFillH = 0.7f, Upright = true },
             new UnitType { Id = Basket, Title = "Basket crate", CellsPerLevel = 1, StacksPerCell = 6, ModelsFull = 2, PreferOutside = false, CellFillH = 0.7f, Upright = true },
@@ -59,7 +64,7 @@ namespace StorageStructures.Logic
             // cheeks, CrateSideH high), a heap of up to 6 copies in it by how full it is; 8 stacks a crate at density 1 (as a bin).
             new UnitType { Id = CabinetFamilies.ProduceCrate, Title = "Produce crate", CellsPerLevel = 1, StacksPerCell = 8, ModelsFull = 6, PreferOutside = false, CellFillH = 0.7f, Upright = true, Arrange = CabinetArrange.Crate, Cabinet = true },
             // real-r1: the valuables tray: the crate's furniture and heap (4 copies full; 6 stacks a tray so a hoard spreads over more trays).
-            new UnitType { Id = CabinetFamilies.Tray, Title = "Tray", CellsPerLevel = 1, StacksPerCell = 6, ModelsFull = 4, PreferOutside = false, CellFillH = 0.6f, Upright = true, Arrange = CabinetArrange.Crate, Cabinet = true },
+            new UnitType { Id = CabinetFamilies.Tray, Title = "Tray", CellsPerLevel = 1, StacksPerCell = 6, ModelsFull = 4, PreferOutside = false, CellFillH = 0.6f, Upright = true, Arrange = CabinetArrange.Crate, Cabinet = true, ByUnits = RealSize.GemCap, UnitsFull = RealSize.GemFull, GemsOnly = true },
             new UnitType { Id = CabinetFamilies.WeaponRack, Title = "Weapon rack",    CellsPerLevel = 2, StacksPerCell = 1, ModelsFull = 1, PreferOutside = false, CellFillH = 0.9f, Upright = false, Arrange = CabinetArrange.Rack, Cabinet = true },
             // The scroll rack: four pigeonholes a level, many kinds to one rack, each hole a pile of rolls (CombinedKinds.ScrollRack).
             new UnitType { Id = CabinetFamilies.ScrollRack, Title = "Scroll rack", CellsPerLevel = ScrollRack.Holes, StacksPerCell = ScrollRack.StacksPerHole, ModelsFull = ScrollRack.RollMax, PreferOutside = false, CellFillH = 0.9f, Upright = true, Arrange = CabinetArrange.Scroll, Cabinet = true, Fill = true },
@@ -69,7 +74,7 @@ namespace StorageStructures.Logic
             // Family shelves (FamilyShelf): four kinds a level (pigeonhole cells, as the scroll rack's), each in a vessel on the board;
             // 3 stacks a cell at density 1 so 1-2 stacks show 2 copies and 3 or more show 3 (never one alone; a heap, not a count). Filled, not spread.
             new UnitType { Id = CabinetFamilies.TubShelf, Title = "Tubs", CellsPerLevel = 4, StacksPerCell = 3, ModelsFull = 3, PreferOutside = false, CellFillH = 0.9f, Upright = true, Arrange = FamilyShelf.Tub, Cabinet = true, Fill = true, MinModels = 2 },
-            new UnitType { Id = CabinetFamilies.TrayShelf, Title = "Trinket trays", CellsPerLevel = 4, StacksPerCell = 3, ModelsFull = 3, PreferOutside = false, CellFillH = 0.9f, Upright = true, Arrange = FamilyShelf.Tray, Cabinet = true, Fill = true, MinModels = 2 },
+            new UnitType { Id = CabinetFamilies.TrayShelf, Title = "Trinket trays", CellsPerLevel = 4, StacksPerCell = 3, ModelsFull = 3, PreferOutside = false, CellFillH = 0.9f, Upright = true, Arrange = FamilyShelf.Tray, Cabinet = true, Fill = true, MinModels = 2, ByUnits = RealSize.ShelfGems, UnitsFull = RealSize.GemFull, GemsOnly = true },
             new UnitType { Id = CabinetFamilies.BottleShelf, Title = "Bottle crates", CellsPerLevel = 4, StacksPerCell = 3, ModelsFull = 3, PreferOutside = false, CellFillH = 0.9f, Upright = true, Arrange = FamilyShelf.Bottles, Cabinet = true, Fill = true, MinModels = 2 },
             // Food and arrows (FamilyShelf): four kinds a level. A board of cooked food, meat hung from a rail under the board above,
             // arrows standing in a quiver tub (3 to 5, never fewer than 3: a quiver of one arrow is not a quiver).
@@ -94,10 +99,11 @@ namespace StorageStructures.Logic
             foreach (var t in All) if (t.Id == id) return t;
             foreach (var t in SectionOnly) if (t.Id == id) return t;
             foreach (var t in StoreUnits.Types) if (t.Id == id) return t;
+            foreach (var t in WornUnits.Types) if (t.Id == id) return t;
             return All[0];
         }
 
-        public static bool IsCabinet(string id) { foreach (var t in All) if (t.Id == id) return t.Cabinet; foreach (var t in SectionOnly) if (t.Id == id) return t.Cabinet; foreach (var t in StoreUnits.Types) if (t.Id == id) return t.Cabinet; return false; }
+        public static bool IsCabinet(string id) { foreach (var t in All) if (t.Id == id) return t.Cabinet; foreach (var t in SectionOnly) if (t.Id == id) return t.Cabinet; foreach (var t in StoreUnits.Types) if (t.Id == id) return t.Cabinet; foreach (var t in WornUnits.Types) if (t.Id == id) return t.Cabinet; return false; }
 
         // Section id (DefaultSections) -> the unit types it may sit in, preferred first. A section not listed sits on the shelf; a
         // kind whose section's types all fail still goes to the shelf (UnitPlan's sharing fallback): nothing is left without a place.
@@ -143,14 +149,37 @@ namespace StorageStructures.Logic
             return Math.Max(1, Math.Min(modelsFull, n));
         }
 
+        // The copies a full cell of this type draws at the models-per-slot setting.
+        public static int FullOf(UnitType t, int modelsPerSlot) => t.Id == Shelf ? modelsPerSlot : Math.Min(t.MaxCopies, t.ModelsFull * modelsPerSlot);
+
+        // The copies of a cell that stands for `stacks` stacks: as Models, never under MinModels; a type of one copy a stack shows them all, to its full.
+        public static int CopiesOf(UnitType t, int stacks, int density, int modelsFull, float fullness)
+        {
+            if (t.OnePerStack) return Math.Max(1, Math.Min(modelsFull, stacks));
+            int n = Models(stacks, t.StacksPerCell, density, modelsFull, fullness);
+            return t.MinModels > 0 ? Math.Min(modelsFull, Math.Max(n, t.MinModels)) : n;
+        }
+
+        // The same where the units are known: a type that counts by units (gems in a tray, idols on their steps) shows them by RealSize.Copies.
+        public static bool CountsUnits(UnitType t, string prefab) => t.ByUnits > 0 && (!t.GemsOnly || RealSize.IsGem(prefab, RealSize.GemPlace(t.Id)));
+        public static int CopiesOf(UnitType t, int stacks, int density, int modelsFull, float fullness, string prefab, long units, bool worn)
+            => units > 0 && !worn && CountsUnits(t, prefab) ? RealSize.Copies(units, t.ByUnits, t.UnitsFull) : CopiesOf(t, stacks, density, modelsFull, fullness);
+        // The most copies the presenter draws in a cell of this type.
+        public static int MostCopies(UnitType t, string prefab) => CountsUnits(t, prefab) ? t.ByUnits : t.MaxCopies;
+
         // The furniture of ONE bay of this type: vanilla parts (Layout.Parts) in footprint space. Shelf: a board per level and a post
         // at each end of the bay. Crib: posts at each end and a beam front and back at each level (an open log crib). Bin and basket:
         // a board per level and an upright front board (a lip, LipH high) so a heap is held. Rail: posts and one beam per level under
         // the level above, hides hang from it. Outside runs: the same, standing on the ground (Rack.BaseY).
+        // A level has its own board wherever something else does not carry it: everywhere but on the floor slab. (A unit standing on another
+        // section has its lowest level a metre or two up: without a board its goods stood on nothing.)
+        public static bool NeedsBoard(Rack r, float y) => r.Outside || y > Layout.FloorT + 0.03f;
+
         public const float LipH = 0.25f;
         public static List<PartBox> BayParts(UnitType t, Rack r, int bay, Style st)
         {
             if (t != null && StoreUnits.IsType(t.Id)) return StoreUnits.BayParts(t, r, bay, st);   // round 12: the storehouse-store units
+            if (t != null && WornUnits.IsType(t.Id)) return WornUnits.BayParts(t, r, bay, st);   // worn things at worn size
             var L = new List<PartBox>();
             if (r == null || t == null) return L;
             float a0, a1;   // the bay's extent along the run
@@ -186,11 +215,11 @@ namespace StorageStructures.Logic
                         else L.Add(Box(st.Beam, Fit.Beam, (a0 + a1) / 2f, by, c, a1 - a0, ShelfLayout.BeamT, ShelfLayout.BeamT));
                     }
                     if (t.Id == Rail) continue;
-                    if (lv > 0 || r.Outside)   // a crib's level board (skipped at the floor inside: the floor slab is there)
+                    if (NeedsBoard(r, y))   // a crib's level board (skipped at the floor inside: the floor slab is there)
                         AddBoard(L, r, y, a0, a1, across);
                     continue;
                 }
-                if (lv > 0 || r.Outside) AddBoard(L, r, y, a0, a1, across);
+                if (NeedsBoard(r, y)) AddBoard(L, r, y, a0, a1, across);
                 if (t.Id == Bin || t.Id == Basket)
                 {
                     float fc = Front(r, ShelfLayout.BoardT / 2f);
@@ -221,7 +250,7 @@ namespace StorageStructures.Logic
             for (int lv = 0; lv < r.Levels; lv++)
             {
                 float y = ShelfLayout.LevelY(r, lv);
-                bool board = lv > 0 || r.Outside;   // inside at the floor the floor slab is the board
+                bool board = NeedsBoard(r, y);   // inside at the floor the floor slab is the board
                 switch (t.Id)
                 {
                     case CabinetFamilies.BarPile:
@@ -387,7 +416,7 @@ namespace StorageStructures.Logic
                 else L.Add(Box(Layout.FallbackRoof, Fit.Panel, e, cy, dc, DividerT, h, dd));
             }
             for (int lv = 0; lv < r.Levels; lv++)
-                if (lv > 0 || r.Outside) AddBoard(L, r, ShelfLayout.LevelY(r, lv), a0, a1, across);
+                if (NeedsBoard(r, ShelfLayout.LevelY(r, lv))) AddBoard(L, r, ShelfLayout.LevelY(r, lv), a0, a1, across);
             // The lid: a board inside the top slot, its top at the back panel's top, so the top holes' tags hang under wood too
             // (ScrollRack.CeilAbove).
             AddBoard(L, r, top, a0, a1, across);

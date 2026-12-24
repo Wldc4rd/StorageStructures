@@ -4,9 +4,8 @@
 // - Between repacks the plan is PATCHED (Patch): every unit stays where it is with what it shows; a kind that has no cell (newly
 //   deposited), or more stacks than its cells stand for, is shown AT ONCE in the first free GENERIC shelf cell in grid order,
 //   marked Patched (the pick table names it there); a kind taken away empties its cells. Nothing is repacked, no unit moves.
-// - A REPACK (SectionPacker.Pack over the previous plan) runs when one is due: at most every `seconds` (the [Display] Restructure
-//   seconds setting; 0 = on every change, as the bay planner behaves today), measured from the last repack, and only when something
-//   changed since it. Only then are units added, removed or moved and the patched kinds go to their proper units.
+// - A REPACK (SectionPacker.Pack over the previous plan) runs for the first plan and then when the re-sort timer says so (ResortClock: the server's
+//   "Re-sort minutes"; 0 = never), only when something waits or the plan is scattered. Only then are units added, removed or moved and the patched kinds go to their proper units.
 // What a player standing inside sees when a repack lands: on that one pass the units whose place or contents moved are rebuilt
 // (SectionPlan.ChangedUnits: a new dresser appears where generic shelves were, the loose pieces leave the generic shelf in the same
 // frame; a unit whose signature is unchanged is not touched), as the per-bay rule redraws only changed bays today.
@@ -19,29 +18,22 @@ namespace StorageStructures.Logic
 {
     public static class RestructureRule
     {
-        public const int DefaultSeconds = 60;
-
-        // Whether a repack runs now. `lastRepack` = the time of the last repack (float.NegativeInfinity = never); `changed` = the
-        // contents moved since it. Seconds 0 = every change repacks; never without a change; the first plan always packs.
-        public static bool Due(float now, float lastRepack, int seconds, bool changed, bool hasPlan)
-        {
-            if (!hasPlan) return true;
-            if (!changed) return false;
-            if (seconds <= 0) return true;
-            return now - lastRepack >= seconds;
-        }
+        // Whether a pass has anything to do: the contents or the settings moved since the drawn plan, or a repack is owed (contents changed
+        // since the last one and its interval is over). Otherwise nothing is planned, patched or allocated.
+        public static bool PassNeeded(bool sameContents, bool sameSettings, bool noRepackOwed) => !(sameContents && sameSettings && noRepackOwed);
 
         // The patched plan: `prev` with its units and places kept, cells re-derived from `kinds`: a kind in a cell of its unit keeps
         // that cell (its model count re-read from its stacks); a kind with no cell, or with stacks past its cells' room, takes free
-        // generic cells (first free in grid order), marked Patched; a kind gone from the stock leaves its cells empty. Units never move.
+        // ONE free generic cell (the first in grid order, the same one on every later patch), marked Patched; a kind gone from the stock leaves its cells empty. Units never move.
         // Returns a NEW plan (prev is not written); its Fresh is false.
         public static SectionPlan Patch(SectionPlan prev, List<PackKind> kinds, int modelsPerSlot, int cap)
         {
-            var plan = new SectionPlan { Grid = prev.Grid, ModelsPerSlot = prev.ModelsPerSlot, Cap = prev.Cap, Density = prev.Density, Fresh = false };
+            var plan = new SectionPlan { Grid = prev.Grid, ModelsPerSlot = prev.ModelsPerSlot, Cap = prev.Cap, Density = prev.Density, Fresh = false, Variant = prev.Variant, Middle = prev.Middle, StoreUnitsGuarded = prev.StoreUnitsGuarded };
             // Copies: the stacks left over after the housed cells are counted down below, and the caller's kinds are not written.
             var byKey = (kinds ?? new List<PackKind>()).Where(k => k != null && k.Key != null).GroupBy(k => k.Key, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => { var k = g.First(); return new PackKind { Key = k.Key, Prefab = k.Prefab, SectionId = k.SectionId, Cabinet = k.Cabinet, Variant = k.Variant, Stacks = k.Stacks, Fullness = k.Fullness, HasModel = k.HasModel }; }, StringComparer.Ordinal);
+                .ToDictionary(g => g.Key, g => { var k = g.First(); return new PackKind { Key = k.Key, Prefab = k.Prefab, SectionId = k.SectionId, Cabinet = k.Cabinet, Variant = k.Variant, Stacks = k.Stacks, Fullness = k.Fullness, HasModel = k.HasModel, Worn = k.Worn, Units = k.Units }; }, StringComparer.Ordinal);
             var housed = new Dictionary<string, List<(PlacedUnit u, SectionCell c)>>(StringComparer.Ordinal);
+            var waited = new Dictionary<string, (PlacedUnit unit, int cell)>(StringComparer.Ordinal);
             // Units and their cells, as they were, kinds still present only.
             foreach (var pu in prev.Units)
             {
@@ -49,7 +41,9 @@ namespace StorageStructures.Logic
                 foreach (var pc in pu.Cells)
                 {
                     if (!byKey.ContainsKey(pc.Key)) continue;
-                    var c = new SectionCell { Cell = pc.Cell, Key = pc.Key, Prefab = pc.Prefab, SectionId = pc.SectionId, Variant = pc.Variant, Models = pc.Models, Stacks = pc.Stacks, Patched = pc.Patched };
+                    // A waiting cell of an earlier patch is worked out again below (it is offered its old place first).
+                    if (pc.Patched) { if (!waited.ContainsKey(pc.Key)) { waited[pc.Key] = (u, pc.Cell); u.Promised = true; } continue; }
+                    var c = new SectionCell { Room = pc.Room, Cell = pc.Cell, Key = pc.Key, Prefab = pc.Prefab, SectionId = pc.SectionId, Variant = pc.Variant, Models = pc.Models, Stacks = pc.Stacks, Patched = pc.Patched };
                     u.Cells.Add(c);
                     if (!housed.TryGetValue(pc.Key, out var L)) housed[pc.Key] = L = new List<(PlacedUnit, SectionCell)>();
                     L.Add((u, c));
@@ -62,18 +56,33 @@ namespace StorageStructures.Logic
             {
                 var k = byKey[kv.Key]; var cells = kv.Value; int n = cells.Count;
                 var t = UnitTypes.Get(SectionCatalogue.Get(cells[0].u.SpecId).Draw);
-                int modelsFull = t.Id == UnitTypes.Shelf ? plan.ModelsPerSlot : Math.Min(8, t.ModelsFull * plan.ModelsPerSlot);
-                int room = Math.Max(1, t.StacksPerCell * (t.Id == UnitTypes.Shelf ? 1 : plan.Density)) * n;
-                int inUnits = Math.Min(k.Stacks, room);
+                int modelsFull = UnitTypes.FullOf(t, plan.ModelsPerSlot);
+                // A cell has room for its nominal stacks, or for all the repack gave it when that was more: what the repack placed is
+                // placed; only what ARRIVED since then can be over.
+                int per = Math.Max(1, t.StacksPerCell * (t.Id == UnitTypes.Shelf ? 1 : plan.Density));
+                int room = cells.Sum(x => Math.Max(per, x.c.Room));
+                int inUnits = Math.Min(k.Stacks, room), all = k.Stacks;
                 for (int i = 0; i < n; i++)
                 {
                     int stacks = inUnits / n + (i < inUnits % n ? 1 : 0);
-                    int models = UnitTypes.Models(Math.Max(1, stacks), t.StacksPerCell, plan.Density, modelsFull, k.Fullness);
-                    if (t.MinModels > 0) models = Math.Min(modelsFull, Math.Max(models, t.MinModels));
+                    int models = UnitTypes.CopiesOf(t, Math.Max(1, stacks), plan.Density, modelsFull, k.Fullness, k.Prefab, SectionPacker.UnitsIn(k.Units, stacks, all), k.Worn);
                     cells[i].c.Stacks = Math.Max(1, stacks); cells[i].c.Models = Math.Max(1, models);
                     modelsLeft -= cells[i].c.Models;
                 }
-                k.Stacks -= inUnits;   // what is left over goes to a generic cell below
+                k.Units = SectionPacker.UnitsIn(k.Units, all - inUnits, all); k.Stacks -= inUnits;   // what is left over goes to a generic cell below
+            }
+            // A worn or wielded thing is shown at its own size or not at all, and a plain shelf place holds few of them. So a new one goes straight to a free
+            // place on a rack of its kind; without one a rack is set up on plain shelves that hold nothing. No unit with goods is moved or changed.
+            foreach (var k in byKey.Values.Where(k => k.Worn && k.HasModel && k.Stacks > 0 && k.Cabinet != null && !waited.ContainsKey(k.Key) && !housed.ContainsKey(k.Key)).OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                if (modelsLeft <= 0) break;
+                var spec = SectionCatalogue.Get(SectionCatalogue.SpecFor(k.Cabinet, 1, k.Stacks)); if (spec.Id == SectionCatalogue.Generic) continue;
+                var at = plan.Units.Where(u => u.SpecId == spec.Id && u.Cells.Count < u.CellCount(spec)).OrderBy(u => u.Ordinal).FirstOrDefault() ?? SetUp(plan, spec);
+                if (at == null) continue;
+                int cell = Enumerable.Range(0, at.CellCount(spec)).First(c => at.Cells.All(x => x.Cell != c)); var t = UnitTypes.Get(spec.Draw);
+                int models = Math.Min(modelsLeft, Math.Max(1, UnitTypes.CopiesOf(t, k.Stacks, plan.Density, UnitTypes.FullOf(t, plan.ModelsPerSlot), k.Fullness))); modelsLeft -= models;
+                at.Cells.Add(new SectionCell { Cell = cell, Key = k.Key, Prefab = k.Prefab, SectionId = k.SectionId, Variant = k.Variant, Models = models, Stacks = k.Stacks, Room = k.Stacks });
+                k.Stacks = 0;
             }
             // New kinds and the overflow: the first free generic cells in grid order (units in plan order are grid order).
             var free = new List<(PlacedUnit u, int cell)>();
@@ -83,18 +92,47 @@ namespace StorageStructures.Logic
                 var used = new HashSet<int>(u.Cells.Select(c => c.Cell));
                 for (int c = 0; c < u.CellCount(gs); c++) if (!used.Contains(c)) free.Add((u, c));
             }
+            var spoken = new HashSet<(PlacedUnit, int)>();
+            foreach (var k in byKey.Values) if (k.HasModel && k.Stacks > 0 && waited.TryGetValue(k.Key, out var w)) spoken.Add((w.unit, w.cell));
+            free.RemoveAll(f => spoken.Contains(f));
             int fi = 0;
             foreach (var k in byKey.Values.Where(k => k.HasModel && k.Stacks > 0).OrderBy(k => k.Key, StringComparer.Ordinal))
             {
-                if (fi >= free.Count || modelsLeft <= 0) { plan.SectionNotShown.TryGetValue(k.SectionId ?? "", out int v); plan.SectionNotShown[k.SectionId ?? ""] = v + 1; continue; }
-                var (u, cell) = free[fi++];
-                int models = Math.Min(modelsLeft, Math.Max(1, UnitTypes.Models(k.Stacks, 1, 1, plan.ModelsPerSlot, k.Fullness)));
+                bool same = waited.TryGetValue(k.Key, out var at);   // it already waits somewhere: it stays there
+                if ((!same && fi >= free.Count) || modelsLeft <= 0) { plan.SectionNotShown.TryGetValue(k.SectionId ?? "", out int v); plan.SectionNotShown[k.SectionId ?? ""] = v + 1; continue; }
+                var (u, cell) = same ? (at.unit, at.cell) : free[fi++];
+                int models = Math.Min(modelsLeft, Math.Max(1, UnitTypes.CopiesOf(UnitTypes.Get(UnitTypes.Shelf), k.Stacks, 1, plan.ModelsPerSlot, k.Fullness, k.Prefab, k.Units, k.Worn)));
                 modelsLeft -= models;
                 u.Cells.Add(new SectionCell { Cell = cell, Key = k.Key, Prefab = k.Prefab, SectionId = k.SectionId, Variant = k.Variant, Models = models, Stacks = k.Stacks, Patched = true });
             }
             foreach (var u in plan.Units) { u.Cells.Sort((a, b) => a.Cell.CompareTo(b.Cell)); u.Signature = SectionPlan.Signature(u); }
             foreach (var g in prev.Groups) plan.Groups.Add(new SectionGroup { Id = g.Id, SpecId = g.SpecId, Kinds = g.Kinds, Stacks = g.Stacks, Units = g.Units, Cells = g.Cells });
             return plan;
+        }
+
+        // A new unit of `spec` on plain shelves that hold nothing (and that no waiting kind is promised): those shelves leave the plan. Null = no such place.
+        static PlacedUnit SetUp(SectionPlan plan, UnitSpec spec)
+        {
+            var g = plan.Grid; if (g == null) return null;
+            var empty = new Dictionary<(int, int, int), PlacedUnit>();
+            foreach (var u in plan.Units) if (u.SpecId == SectionCatalogue.Generic && !u.Strip && u.Cells.Count == 0 && !u.Promised) empty[(u.Run, u.Col, u.Row)] = u;
+            foreach (int pass in new[] { 0, 1, 2 })   // inside, the lean-tos, the middle when it comes last
+                for (int run = 0; run < g.Runs.Count; run++)
+                {
+                    if ((g.Runs[run].Outside ? 1 : plan.Middle != MiddleUse.Any && SectionPacker.InMiddle(g, run) ? 2 : 0) != pass) continue;
+                    for (int col = 0; col + spec.Wide <= g.Cols(run); col++) for (int row = 0; row + spec.Tall <= g.Rows(run) && spec.MayStandOn(g.Runs[run], row); row++)
+                    {
+                        var under = new List<PlacedUnit>();
+                        for (int c = col; c < col + spec.Wide; c++) for (int r = row; r < row + spec.Tall; r++) if (empty.TryGetValue((run, c, r), out var e)) under.Add(e);
+                        if (under.Count < spec.Area) continue;
+                        var s = g.At(run, col, row);
+                        var n = new PlacedUnit { SpecId = spec.Id, GroupId = spec.Id, Ordinal = plan.Units.Where(u => u.SpecId == spec.Id).Select(u => u.Ordinal + 1).DefaultIfEmpty(0).Max(), Run = run, Col = col, Row = row, Wide = spec.Wide, Tall = spec.Tall, Levels = spec.Levels, Pitch = spec.Pitch, SlotH = spec.SlotH, Base = s.Cy - s.Sy / 2f + spec.Lift, Lift = spec.Lift };
+                        foreach (var e in under) plan.Units.Remove(e);
+                        plan.Units.Add(n);
+                        return n;
+                    }
+                }
+            return null;
         }
 
         // The dev line on a repack that moved a unit: units moved and the time it took.

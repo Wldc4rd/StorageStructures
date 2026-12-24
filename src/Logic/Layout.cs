@@ -36,6 +36,16 @@ namespace StorageStructures.Logic
     {
         public const float Overhang = 0.3f;      // roof may pass the footprint by this much in x and z (never in y)
         public const float WallT = 0.2f, Inset = 0.05f, PostT = 0.25f, BeamT = 0.2f, RoofT = 0.08f;
+        // UNEVEN STONE. A wall's box is what the part's MESH fills, but the stone that is SEEN stands out of that box, by a different amount at every place (the
+        // game's building shader can move a mesh's points while drawing: its _RippleDistance; that the stone uses it is concluded, not read). No mesh bound
+        // and no ray sees that. Worked out from a game picture
+        // (round 15, the wall behind the jeweller's caskets, thirteen places): 5 to 12 cm in front of the wall's plane. StoneOut is what anything mounted
+        // on stone keeps clear of it (12 cm and 3 for the error of the reading); RackClear is how much farther than the collider slab, or the footprint's
+        // edge outside, the racks stand where there is stone, so their backs begin StoneOut from the wall's plane.
+        public const float StoneOut = 0.15f, RackClear = 0.10f;
+        public static bool StoneWall(Size s) => StyleOf(s).Wall.StartsWith("stone", StringComparison.Ordinal);
+        public static bool AnyStone(Size s) => StoneWall(s) || (StyleOf(s).Footing ?? "").StartsWith("stone", StringComparison.Ordinal);
+        public static float RackBack(Size s) => AnyStone(s) ? RackClear : 0f;
         public const float FloorT = 0.1f;        // 0.7.0: floor slab thickness; its top (= the door sill) is FloorT above the base
         public const int Budget = 240;           // visual parts per size, hard cap checked by tests
         public const int ColliderBudget = 24;    // collider boxes per size (Colliders; the turning door leaf is one more, src/Door.cs)
@@ -241,6 +251,30 @@ namespace StorageStructures.Logic
         // cap on the door tops after 0.8.2 began reading door parts whole.
         public static bool IsSnowMesh(string meshName, string parentName)
             => (meshName ?? "").IndexOf("snow", StringComparison.OrdinalIgnoreCase) >= 0 || (parentName ?? "").IndexOf("snow", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        // ONE LEVEL OF DETAIL. A game part may carry its coarse stand-ins and its loose planks beside the mesh that is meant to be seen, and nothing under its
+        // new look that says which level is which (read in a client's log: wood_floor kept a combined mesh of its planks, the five planks again and a plain
+        // box "large_lod"; woodiron_beam and _pole kept "high", "med" and "low"; wood_pole_log "log (1)" and "low (1)"). Drawn all at once their faces lie in
+        // almost the same plane and cut through each other in three-cornered patches. Kept: what is neither a coarser level while a finer one is there, nor a
+        // piece of a group whose combined mesh is there. Never nothing.
+        static readonly string[] coarse = { "lod", "low", "med" };
+        static bool IsCoarse(string mesh)
+        {
+            string n = (mesh ?? "").ToLowerInvariant(); if (n.Contains("lod")) return true;
+            foreach (var w in n.Split(' ', '_', '(', ')')) foreach (var c in coarse) if (w == c) return true;
+            return false;
+        }
+        public static bool[] OneLevel(IReadOnlyList<(string mesh, string parent)> parts)
+        {
+            var keep = new bool[parts.Count]; bool fine = false;
+            foreach (var p in parts) if (!IsCoarse(p.mesh)) fine = true;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                keep[i] = !(fine && IsCoarse(parts[i].mesh));
+                foreach (var q in parts) if (q.mesh != null && q.mesh.StartsWith("_Combined Mesh", StringComparison.Ordinal) && q.mesh.EndsWith("[" + parts[i].parent + "]", StringComparison.Ordinal)) keep[i] = false;
+            }
+            return keep;
+        }
 
         // More than a third of the part names a size uses are missing from the game: use the scaled-chest look instead.
         public static bool ShouldFallback(int namesUsed, int namesMissing) => namesUsed > 0 && namesMissing * 3 > namesUsed;

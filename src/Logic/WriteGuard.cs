@@ -22,6 +22,9 @@ namespace StorageStructures.Logic
         public bool MapRepaired;     // the inventory -> building map was found wrong for this instance and repaired (logged once)
         public bool Partial;         // the last completed load rebuilt FEWER stacks than the stored header counts (this game lacks items)
         public int StoredStacks, LoadedStacks;   // the counts of that load, for the messages
+        public WriteVerdict RereadFor = WriteVerdict.Ok;   // r2: a refusal the open window still has to answer with a re-read (Ok = none)
+        public double LastReread = double.MinValue;        // seconds of real time
+        public double LastCompared = double.MinValue, LastNote = double.MinValue;   // r3: the last costly comparison, the last "were not read again" log line; no verdict reads them
     }
 
     public sealed class WriteFacts
@@ -133,7 +136,12 @@ namespace StorageStructures.Logic
         }
 
         public const string PartialMessage = "Nothing was stored or taken: your game is missing some items kept in this building (a mod or item set differs), so it is read-only for you.";
-        public static string MessageFor(WriteVerdict v) => v == WriteVerdict.PartialLoad ? PartialMessage : v == WriteVerdict.ItemSetMismatch ? ItemCheck.ClientCentre : v == WriteVerdict.ItemCheckPending ? ItemCheck.PendingCentre : PlayerMessage;
+        // r2: the stored contents changed since they were loaded (Stale, EmptyOverFull); with and without a re-read.
+        public const string ChangedShownMessage = "Nothing was stored or taken: this building's contents changed. They are shown again now.";
+        public const string ChangedReopenMessage = "Nothing was stored or taken: this building's contents changed. Close it and open it again.";
+        // r3: the load did finish, but the inventory's width or rows are not the building's (WrongWidth, TooFewRows).
+        public const string SizeMessage = "Nothing was stored or taken: this building's size does not match its level in your game. Step back, then open it again.";
+        public static string MessageFor(WriteVerdict v, bool shownAgain = false) => RereadRules.Recovers(v) ? (shownAgain ? ChangedShownMessage : ChangedReopenMessage) : v == WriteVerdict.PartialLoad ? PartialMessage : v == WriteVerdict.ItemSetMismatch ? ItemCheck.ClientCentre : v == WriteVerdict.ItemCheckPending ? ItemCheck.PendingCentre : v == WriteVerdict.WrongWidth || v == WriteVerdict.TooFewRows ? SizeMessage : PlayerMessage;
 
         public static bool ShouldTell(WriteGuardState s, double now)
         {

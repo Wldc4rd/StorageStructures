@@ -95,7 +95,8 @@ namespace StorageStructures
                 Plugin.Log.LogWarning($"Storage Structures: refused to {(write ? "write the contents of" : "change")} {Warehouse.SizeOf(c)} {id}: {WriteGuard.Reason(v, f, s)}. "
                     + $"Nothing was changed; the stored contents stay as they are ({WriteGuard.StacksOf(f.Stored)} stacks).");
             var p = Player.m_localPlayer;
-            if (p && WriteGuard.ShouldTell(s, now)) p.Message(MessageHud.MessageType.Center, WriteGuard.MessageFor(v));
+            if (!p || Reread.Ask(c, s, v)) return;   // r2: the open window reads the changed contents again and tells the player
+            if (WriteGuard.ShouldTell(s, now)) p.Message(MessageHud.MessageType.Center, WriteGuard.MessageFor(v));
         }
 
         // Before a window marks the building in use (Container.Load is skipped while in use, game code Container.cs 485), read any

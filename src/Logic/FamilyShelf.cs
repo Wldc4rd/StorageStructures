@@ -131,6 +131,11 @@ namespace StorageStructures.Logic
             return new TubAt { a = a, c = f * Math.Max(0f, c0), d = d, h = h };
         }
 
+        // What a kind's copies stand on, from the cell's centre: the tub's mouth (a cut log's face, the goods a little sunk), the food board's
+        // top, else the shelf board (a tray, a bottle crate).
+        public static float SurfaceOf(string arrange, float sx, float sy, float sz, float faceYaw, uint seed)
+            => -sy / 2f + (arrange == Tub ? Math.Max(0f, TubPlace(sx, sy, sz, faceYaw, seed).h - StoreUnits.Sink) : arrange == Board ? BoardT : 0f);
+
         // The copies of one kind in its vessel: n (1..MaxCopies) boxes, each with a seeded turn, all inside the cell box.
         public static List<CopyBox> Copies(string arrange, int n, float sx, float sy, float sz, float faceYaw, uint seed)
         {

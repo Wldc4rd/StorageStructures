@@ -16,12 +16,15 @@ namespace StorageStructures.Logic
         public string Draw;          // the UnitTypes id whose furniture and arrangement draw it
         public int Wide, Tall;       // footprint in sections
         public bool FloorOnly;       // must stand on the floor row (heavy, or stood on the floor)
+        public bool WallOnly;        // only along the building's side walls, inside or outside (it stands out into the aisle)
+        public int MaxRow = 99;      // the highest row its foot may stand on (a thing to be looked into stands at or under eye height)
         public int Levels;           // levels of the unit run
+        public bool MayStandOn(Rack r, int row) => row <= (FloorOnly ? 0 : MaxRow) && (!WallOnly || r.Outside || r.Name == "left" || r.Name == "right");
         public float Lift;           // the first level's board above the unit's bottom (a dresser's top; 0 = the section's bottom)
         public float Pitch, SlotH;   // the unit run's level pitch and slot height
         public bool Outside => UnitTypes.Get(Draw).PreferOutside;
         public int CellsPerLevel => UnitTypes.Get(Draw).CellsPerLevel;
-        public int Cells => Levels * CellsPerLevel * Wide;                     // cells of one unit (a cell is per 1 m bay)
+        public int Cells => Levels * CellsPerLevel * (UnitTypes.Get(Draw).Span > 0 ? 1 : Wide);                     // cells of one unit (a cell is per 1 m bay)
         public int StacksPerCell => UnitTypes.Get(Draw).StacksPerCell;
         public int Area => Wide * Tall;
     }
@@ -59,7 +62,7 @@ namespace StorageStructures.Logic
 
         // Round 12: the units for the other mod's stores (StoreUnits.Specs), after the round-11 seventeen.
         public static readonly UnitSpec[] Round11 = All;
-        static SectionCatalogue() { var L = new List<UnitSpec>(All); L.AddRange(StoreUnits.Specs); All = L.ToArray(); }
+        static SectionCatalogue() { var L = new List<UnitSpec>(All); L.AddRange(StoreUnits.Specs); L.AddRange(WornUnits.Specs); All = L.ToArray(); }
 
         public static UnitSpec Get(string id) { foreach (var s in All) if (s.Id == id) return s; return All[0]; }
 
@@ -80,7 +83,7 @@ namespace StorageStructures.Logic
             [CabinetFamilies.QuiverShelf] = Quivers,
             [CabinetFamilies.HideRack] = HideRack, [UnitTypes.Rail] = HideRack,
         };
-        static bool Own(string id) { foreach (var s in StoreUnits.Specs) if (s.Id == id) return true; return false; }
+        static bool Own(string id) { foreach (var s in StoreUnits.Specs) if (s.Id == id) return true; foreach (var s in WornUnits.Specs) if (s.Id == id) return true; return false; }
 
         // The spec for a cabinet id as the routes give it, which may carry a second choice ("producecrate+tubshelf"): a SMALL family
         // (FamilyShelf.Small over the group's kinds and stacks) takes the second (the vessel: tubs, bottles, boards), a bulk the first.

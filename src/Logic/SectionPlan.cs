@@ -16,6 +16,7 @@ namespace StorageStructures.Logic
         public int Cell;                 // bayInUnit * (Levels * CellsPerLevel) + level * CellsPerLevel + column
         public string Key, Prefab, SectionId;
         public int Variant, Models, Stacks;
+        public int Room;                 // the stacks the repack gave this cell (0 on a waiting cell): what it holds without being over
         public bool Patched;             // deposits step: shown here on a generic shelf until the next repack (its unit is elsewhere or full)
     }
 
@@ -27,11 +28,12 @@ namespace StorageStructures.Logic
         public int Wide, Tall;
         public bool Strip;               // a generic board on the run's top strip (Row = the run's row count; Tall 0)
         public int Levels; public float Pitch, SlotH, Base, Lift;   // the unit run's geometry
+        public bool Promised;            // while a patch is worked out: a waiting kind keeps its place here
         public string GroupId;           // the packer's group (the spec id; a generic unit: "generic")
         public int Signature;
         public readonly List<SectionCell> Cells = new List<SectionCell>();
         public string PlaceKey => $"{Run}:{Col}:{Row}:{(Strip ? "s" : "")}";
-        public int CellCount(UnitSpec spec) => Wide * Levels * UnitTypes.Get(spec.Draw).CellsPerLevel;
+        public int CellCount(UnitSpec spec) => (UnitTypes.Get(spec.Draw).Span > 0 ? 1 : Wide) * Levels * UnitTypes.Get(spec.Draw).CellsPerLevel;
         public bool Covers(int run, int col, int row) => run == Run && col >= Col && col < Col + Wide && (Strip ? row == Row : row >= Row && row < Row + Tall);
 
         // The unit run: a rack over the unit's rectangle with this unit's geometry (SectionCatalogue.UnitRun shape).
@@ -57,6 +59,10 @@ namespace StorageStructures.Logic
     {
         public SectionGrid Grid;
         public int Density, Cap, ModelsPerSlot;
+        public int Variant;              // which of the guard's kind lists this plan was packed from (SectionPlanBuild.Guarded)
+        public MiddleUse Middle;         // how the middle racks were planned (SectionPacker.PackWallsFirst)
+        public int WallFree, NoModel;    // wall and lean-to sections no unit needed; kinds without a model (never drawn, counted)
+        public bool Short;               // a unit some family needs found no room
         public bool StoreUnitsGuarded;   // the store units were on but would have left more kinds not shown: this is the plan without them
         public bool Fresh;               // this repack placed every unit anew (no previous plan, or the previous one could not be kept)
         public readonly List<PlacedUnit> Units = new List<PlacedUnit>();
@@ -69,8 +75,12 @@ namespace StorageStructures.Logic
         public int UnitsUsed => Units.Count(u => u.Cells.Count > 0);
         public int NotShownKinds => Groups.Sum(g => g.NotShown);
         public int Patched => Units.Sum(u => u.Cells.Count(c => c.Patched));
+        public bool Waiting => Patched > 0 || SectionNotShown.Count > 0;   // of a patched plan: a kind waits on a plain shelf, or for any place at all
         public IEnumerable<PlacedUnit> OfSpec(string spec) => Units.Where(u => u.SpecId == spec && !u.Strip);
         public bool OutsideUsed(int side) => Units.Any(u => u.Cells.Count > 0 && Grid.Runs[u.Run].Outside && (Grid.Runs[u.Run].FaceX < 0 ? -1 : 1) == side);
+
+        // Sections in use on the middle racks / on all racks; a board on a top strip counts none.
+        public int SectionsUsed(bool middle) => Units.Where(u => u.Cells.Count > 0 && !u.Strip && (!middle || SectionPacker.InMiddle(Grid, u.Run))).Sum(u => u.Wide * u.Tall);
 
         // The unit covering a section, or null.
         public PlacedUnit CoverOf(int run, int col, int row) => Units.FirstOrDefault(u => u.Covers(run, col, row));

@@ -20,18 +20,19 @@ namespace StorageStructures.Logic
         public const string Ember = "ember", Apothecary = "apothecary", ClothRack = "clothrack", Ossuary = "ossuary", Bunker = "bunker",
             Smith = "smithdrawers", Cooper = "cooper", Brewer = "brewer", Pantry = "pantry", Fletcher = "fletcher", BoltCrate = "boltcrate",
             BombCrate = "bombcrate", TrophyBoard = "trophyboard", Hoard = "hoard", Casket = "casket", ArmourCab = "armourcab", Pallet = "pallet",
-            ToolWall = "toolwall";
+            ToolWall = "toolwall", IdolCab = "idolcab";
 
         // The arrangement ids (UnitType.Arrange) of the new units, drawn by the presenter through Vessel and Copies.
-        public const string AHeap = "sheap", AVessel = "svessel", AStand = "sstand", ALie = "slie", ARows = "srows", AHung = "shung", AMount = "smount", ADrawer = "sdrawer", ACubby = "scubby", APile = "spile";
-        public static bool IsArrange(string a) => a == AHeap || a == AVessel || a == AStand || a == ALie || a == ARows || a == AHung || a == AMount || a == ADrawer || a == ACubby || a == APile;
+        public const string AHeap = "sheap", AVessel = "svessel", AStand = "sstand", ALie = "slie", ARows = "srows", AHung = "shung", AMount = "smount", ADrawer = "sdrawer", ACubby = "scubby", APile = "spile", ASteps = "ssteps";
+        public static bool IsArrange(string a) => a == AHeap || a == AVessel || a == AStand || a == ALie || a == ARows || a == AHung || a == AMount || a == ADrawer || a == ACubby || a == APile || a == ASteps;
 
         // The unit types (UnitTypes.SectionOnly). CellsPerLevel counts cells a METRE (a unit run's bay); StacksPerCell at density 1.
         static UnitType T(string id, string title, int cells, int stacks, int full, string arrange, int min, float fillH = 0.9f, bool hang = false)
             => new UnitType { Id = id, Title = title, CellsPerLevel = cells, StacksPerCell = stacks, ModelsFull = full, CellFillH = fillH, Upright = !hang, Arrange = arrange, Cabinet = true, Fill = true, MinModels = min, Hang = hang };
+        static UnitType Gems(UnitType t) { t.ByUnits = RealSize.GemCap; t.UnitsFull = RealSize.GemFull; t.GemsOnly = true; return t; }   // a gem kind to a tray, as many as there are
         public static readonly UnitType[] Types =
         {
-            T(Ember, "Ember cabinet", 3, 3, 3, ACubby, 1),
+            Cubby(T(Ember, "Ember cabinet", 3, 3, 3, ACubby, 1)),
             T(Apothecary, "Apothecary shelves", 3, 3, 4, AVessel, 2),
             T(ClothRack, "Cloth rack", 2, 3, 4, ALie, 2),
             T(Ossuary, "Ossuary bin", 3, 8, 8, AHeap, 3),
@@ -45,11 +46,14 @@ namespace StorageStructures.Logic
             T(BombCrate, "Bomb crate", 3, 3, 5, AHeap, 2),
             T(TrophyBoard, "Trophy board", 2, 1, 1, AMount, 1),
             T(Hoard, "Treasure coffer", 2, 6, 8, AHeap, 3),
-            T(Casket, "Jeweller's casket", 3, 3, 4, ALie, 2),
+            Gems(T(Casket, "Jeweller's casket", 4, 12, 4, ALie, 1)),
             T(ArmourCab, "Armour cabinet", 2, 2, 2, ARows, 1),
             T(Pallet, "Metal pallet", 2, 8, 8, APile, 2),
             T(ToolWall, "Tool wall", 2, 1, 2, AHung, 1, 0.9f, true),
+            Idols(T(IdolCab, "Idol cabinet", 2, 12, 8, ASteps, 1, 1f)),
         };
+        static UnitType Cubby(UnitType t) { t.ByUnits = EmberCap; t.UnitsFull = EmberFull; return t; }   // the more there are, the more lie in the cubby
+        static UnitType Idols(UnitType t) { t.ByUnits = IdolRows * IdolAcross; t.UnitsFull = 120; return t; }
         public static bool IsType(string id) { foreach (var t in Types) if (t.Id == id) return true; return false; }
 
         // The section specs (SectionCatalogue.All): footprint, floor row, levels, lift, pitch and slot height.
@@ -76,6 +80,7 @@ namespace StorageStructures.Logic
             S(ArmourCab, "Armour cabinet", 1, 2, false, 3, 0.64f, 0.58f),
             S(Pallet, "Metal pallet", 2, 1, true, 1, 1f, 0.70f, 0.12f),
             S(ToolWall, "Tool wall", 1, 1, false, 1, 1f, 1f - 2f * BT),
+            S(IdolCab, "Idol cabinet", 1, 2, false, 4, 0.48f, 0.42f),
         };
 
         // ---- Furniture: the parts of ONE metre (bay) of a unit run, vanilla parts only, every part inside the unit's own rectangle and
@@ -218,7 +223,9 @@ namespace StorageStructures.Logic
                     {
                         Posts(st.Post, y0 - bt);
                         float lidH = Math.Min(0.16f, bottom + 1f - top - 0.005f);
-                        if (lidH > 0.04f) L.Add(P(r, Plank, Fit.Panel, am, BackOf(r, bt / 2f), top + lidH / 2f, al, bt, lidH));
+                        // The back and the open lid are ONE board from the lowest tray's floor up: a lid alone above the trays had nothing under it and read as a loose plank.
+                        float backTop = lidH > 0.04f ? top + lidH : top;
+                        L.Add(P(r, Plank, Fit.Panel, am, BackOf(r, bt / 2f), (y0 - bt + backTop) / 2f, al, bt, backTop - (y0 - bt)));
                     }
                     break;
                 case TrophyBoard:
@@ -256,16 +263,32 @@ namespace StorageStructures.Logic
                     Posts(st.Post, top); Back(bottom, h);
                     foreach (float k in new[] { 0.35f, 0.85f }) AlongBeam(st.Beam, BackOf(r, bt + beam / 2f), bottom + h * k, beam);
                     break;
+                case IdolCab:
+                    // A cabinet of stepped shelves: back, cheeks, lid, cornice, a divider (two kinds a level, eight to a cabinet); on every board three steps rising to
+                    // the back, so each row of figures is seen over the one before it.
+                    Back(bottom, h); Cheeks(bottom, h, dep - bt); Boards(); Dividers(t.CellsPerLevel, y0, top - y0, dep - bt); Lid();
+                    AlongBeam(st.Beam, FrontOf(r, beam / 2f), top - beam / 2f, beam);
+                    for (int lv = 0; lv < r.Levels; lv++) for (int k = 1; k < IdolRows; k++)
+                        L.Add(P(r, Plank, Fit.Panel, am, FrontOf(r, IdolFront + (k + 0.5f) * IdolRow(dep)), ShelfLayout.LevelY(r, lv) + k * IdolStep / 2f, al - 2f * CheekT, IdolRow(dep), k * IdolStep));
+                    break;
             }
             return L;
         }
+
+        // The idol cabinet's steps: IdolRows rows of IdolAcross figures a kind, each row IdolStep higher than the one before it. A figure is at most IdolH high.
+        // An ember cubby: EmberCap things at most, that many for EmberFull units; they lie in a heap EmberDeep deep, EmberEdge behind the cubby's front edge.
+        public const int EmberCap = 8, EmberFull = 300;   // eight: the most of 12 cm that always lie down in the heap below
+        public const float EmberDeep = 0.30f, EmberFew = 0.18f, EmberEdge = 0.02f;   // up to three lie in a strip EmberFew deep
+        public const int IdolRows = 4, IdolAcross = 3;
+        public const float IdolStep = 0.045f, IdolH = 0.27f, IdolFront = 0.02f;
+        public static float IdolRow(float dep) => (dep - IdolFront - BT) / IdolRows;
 
         // ---- Per kind: the VESSEL parts drawn with a kind's cell and the COPIES in it, relative to the cell's centre (the cell box
         // sx x sy x sz from ShelfLayout.CellPlace, floor at -sy/2), in the cell's frame: along the run, across it (f = the room side),
         // up. Every size, offset and turn is seeded (ScrollRack.Seed / Jit): no two kinds' vessels or heaps are alike and a redraw does
         // not move anything. Every copy and part stays inside the cell, except an ember door or a smith's drawer, which stands out of
         // the cell's front by at most OutMax (a door left open, a drawer pulled).
-        public const float OutMax = 0.12f;
+        public const float OutMax = 0.12f, PlaqueT = 0.03f;   // PlaqueT: a trophy's plaque, on the FRONT of the back board
         static (bool ax, float f, float len, float dep) Frame(float sx, float sz, float faceYaw)
         {
             bool ax = CabinetArrange.RunAlongX(faceYaw);
@@ -373,7 +396,7 @@ namespace StorageStructures.Logic
                 {
                     // The plaque the trophy is mounted on, against the back board, a seeded size and a slight tilt off square.
                     float pw = len * (0.62f + 0.2f * U(seed, 68)), ph = sy * (0.55f + 0.2f * U(seed, 69));
-                    L.Add(VP(ax, Plank, Fit.Panel, 0.1f * (len - pw) * J(seed, 70), -f * (dep / 2f - 0.015f), 0.05f * sy * J(seed, 71), pw, 0.03f, ph));
+                    L.Add(VP(ax, Plank, Fit.Panel, 0.1f * (len - pw) * J(seed, 70), -f * (dep / 2f - BT - PlaqueT / 2f), 0.05f * sy * J(seed, 71), pw, PlaqueT, ph));
                     break;
                 }
             }
@@ -415,13 +438,47 @@ namespace StorageStructures.Logic
                 }
         }
 
+        // LOOSE GOODS THAT LIE IN A PILE (Settle): the room a unit's pile settles in, from the cell's centre: where its middle is along and across the run, how
+        // wide and deep it is, its floor and how high it may go, and how large a piece may be. False = the unit's goods are not a pile.
+        public struct PileRoom { public float A, C, W, D, Floor, High, Piece; }
+        public static bool PileIn(string typeId, float sx, float sy, float sz, float faceYaw, uint seed, out PileRoom p, int n = 99)
+        {
+            p = default;
+            var (_, f, len, dep) = Frame(sx, sz, faceYaw); float floor = -sy / 2f;
+            switch (typeId)
+            {
+                // A tray between its divider and the next: the pile toward its middle, no wider than a heap needs.
+                // Gems at their own size heap in the middle of their tray; a necklace or a shard is a hand long at most.
+                case Casket: p = new PileRoom { A = DividerT / 2f, C = 0f, W = len - DividerT - 0.02f, D = Math.Min(dep - 0.08f, 0.24f), Floor = floor, High = sy, Piece = 0.12f }; return true;
+                case BombCrate: p = new PileRoom { A = DividerT / 2f, C = f * 0.02f, W = len - DividerT - 0.02f, D = Math.Min(dep - 0.08f, 0.34f), Floor = floor, High = sy, Piece = 0.12f }; return true;
+                case Hoard: p = new PileRoom { A = 0f, C = f * 0f, W = len * 0.72f, D = dep * 0.62f, Floor = floor, High = sy, Piece = 0.10f }; return true;
+                case Ossuary: case Bunker: p = new PileRoom { A = DividerT / 2f, C = 0f, W = len - DividerT - 0.02f, D = dep * 0.8f, Floor = floor, High = sy, Piece = 0.24f }; return true;
+                case Ember: float deep = n <= 3 ? EmberFew : EmberDeep; p = new PileRoom { A = 0f, C = f * (dep / 2f - EmberEdge - deep / 2f), W = len * 0.85f, D = deep, Floor = floor, High = sy * 0.9f, Piece = 0.12f }; return true;
+                case Smith: { var d = Drawer(len, dep, sy, seed); p = new PileRoom { A = 0f, C = f * d.c, W = d.w - 0.05f, D = d.d - 0.05f, Floor = floor + 0.015f, High = sy - 0.015f, Piece = 0.10f }; return true; }
+                default: return false;
+            }
+        }
+
+        // What the kind's copies stand on, from the cell's centre: the cell's floor, the drawer's bottom, the poles the bolts lie across, or
+        // the mouth of its vessel (a round vessel is a cut log: its face is the mouth; the goods sink Sink of the way in).
+        public const float Sink = 0.015f, PoleTop = 0.055f;
+        public static float SurfaceOf(string typeId, string prefab, float sx, float sy, float sz, float faceYaw, uint seed)
+        {
+            float floor = -sy / 2f;
+            if (typeId == Smith) return floor + 0.015f;
+            if (typeId == ClothRack) return floor + PoleTop;
+            if (typeId != Apothecary && typeId != Cooper && typeId != Pantry) return floor;
+            var (_, _, len, dep) = Frame(sx, sz, faceYaw);
+            return floor + Math.Max(0f, Round(VesselFor(typeId, prefab), len, dep, sy, seed).h - Sink);
+        }
+
         public static List<CopyBox> Copies(string typeId, string prefab, int n, float sx, float sy, float sz, float faceYaw, uint seed)
         {
             var L = new List<CopyBox>();
             if (sx <= 0f || sy <= 0f || sz <= 0f || n <= 0) return L;
-            n = Math.Min(CabinetArrange.MaxCopies, n);
             UnitType t = null; foreach (var x in Types) if (x.Id == typeId) t = x;
             if (t == null) return L;
+            n = Math.Min(t.Arrange == ASteps ? t.ByUnits : CabinetArrange.MaxCopies, n);
             var (ax, f, len, dep) = Frame(sx, sz, faceYaw);
             float floor = -sy / 2f;
             switch (t.Arrange)
@@ -434,8 +491,8 @@ namespace StorageStructures.Logic
                     break;
                 }
                 case ACubby:
-                    // Glowing things heaped low in the back two thirds of the cubby (the door swings at the front).
-                    Heap(L, ax, n, 0f, -f * dep * 0.12f, len * 0.85f, dep * 0.6f, floor, sy * 0.7f, 0.12f, seed);
+                    // Glowing things heaped low at the cubby's front edge (its door stands open outside it).
+                    Heap(L, ax, n, 0f, f * (dep / 2f - EmberEdge - EmberDeep / 2f), len * 0.85f, EmberDeep, floor, sy * 0.7f, 0.12f, seed);
                     break;
                 case ADrawer:
                 {
@@ -525,11 +582,22 @@ namespace StorageStructures.Logic
                 {
                     // One trophy on its plaque, face to the room, against the back board.
                     float s = Math.Min(len * 0.8f, sy * 0.85f), d = Math.Min(dep * 0.6f, s);
-                    L.Add(VC(ax, 0.05f * len * J(seed, 230), -f * (dep / 2f - 0.03f - d / 2f), 0.03f * sy * J(seed, 231), s, d, s, 8f * J(seed, 232)));
+                    L.Add(VC(ax, 0.05f * len * J(seed, 230), -f * (dep / 2f - BT - PlaqueT - d / 2f), 0.03f * sy * J(seed, 231), s, d, s, 8f * J(seed, 232)));
+                    break;
+                }
+                case ASteps:
+                {
+                    // Figures in rows, the front row first, then up the steps: each a little off its place and a little turned.
+                    float room = len - DividerT - 0.01f, wa = room / IdolAcross, rd = IdolRow(dep), fw = wa * 0.92f, fd = rd * 0.86f, fh = Math.Min(IdolH, sy - (IdolRows - 1) * IdolStep);
+                    for (int k = 0; k < n; k++)
+                    {
+                        int row = k / IdolAcross, col = k % IdolAcross; float a = (col - (IdolAcross - 1) / 2f) * wa + (wa - fw) / 2f * J(seed, 240 + k), c = dep / 2f - IdolFront - (row + 0.5f) * rd + (rd - fd) / 2f * J(seed, 260 + k);
+                        L.Add(VC(ax, a, f * c, floor + row * IdolStep + fh / 2f, fw, fd, fh, 9f * J(seed, 280 + k)));
+                    }
                     break;
                 }
                 case APile:
-                    return BarStack.Bars(n, sx, sy, sz, faceYaw, seed);
+                    return BarStack.Bars(n, sx, sy, sz, faceYaw, seed, 0f);
             }
             return L;
         }
@@ -560,18 +628,46 @@ namespace StorageStructures.Logic
         public static readonly string[] BoltPatterns = { "*Bolt*", "*bolt*" };
         public static readonly string[] CoinPatterns = { "Coin*", "*Coins", "*Coin", "*AncientCoin*", "Gold", "*GoldBar*" };
         public static readonly string[] HelmetPatterns = { "*Helmet*", "*Hood*", "*Hat*", "*Mask*", "*Visage*", "*Crown*" };
-        // Name patterns for the CATCH-ALL sections' kinds only (another mod's items, unsorted materials, other): what a name says plainly.
-        static readonly (string[] pats, string unit)[] looseNames =
+        // WORDS of a name for the CATCH-ALL sections' kinds only (another mod's items, unsorted materials, other): what a name says plainly, as whole words
+        // ("Item_ZincOre_RtD" is zinc and ore; read letter by letter it also held "cOre_" and went to the ember cabinet). The first row that has one
+        // of the name's words decides, so what a thing is made of comes before what was put on it (resined wood is wood).
+        static readonly (string[] words, string unit)[] looseWords =
         {
-            (new[] { "*Bone*", "*Skull*", "*Antler*", "*Ribcage*", "*Pelvis*", "*Vertebra*" }, Ossuary),
-            (new[] { "*Core", "*Core_*", "*Ember*", "*Wisp*", "*Orb*", "*Essence*", "*Thunderstone*" }, Ember),
-            (ClothPatterns, ClothRack),
-            (new[] { "*Nail*", "*Fitting*", "*Chain", "*Cogwheel*" }, Smith),
-            (new[] { "*Resin*", "*Tar", "*Tar_*", "*Sap", "*Sap_*", "*Ooze*" }, Cooper),
-            (new[] { "*Coin*" }, Hoard),
-            (new[] { "Trophy*", "*Trophy*" }, TrophyBoard),
-            (new[] { "*Spice*", "*Flour*", "*Dough*" }, Pantry),
+            (new[] { "Ore", "Ores" }, CabinetFamilies.OreBin),
+            (new[] { "Fitting", "Fittings", "Nail", "Nails", "Chain", "Cogwheel" }, Smith),
+            (new[] { "Trophy" }, TrophyBoard),
+            (new[] { "Flour", "Dough", "Spice", "Spices", "Milk", "Butter", "Meal", "Chopped", "Unbaked", "Uncooked", "Uncured", "Unfermented", "Cooking" }, Pantry),
+            (new[] { "Leather", "Hide", "Hides", "Pelt", "Pelts" }, CabinetFamilies.HideRack),
+            (new[] { "Wood", "Log", "Logs", "Timber" }, CabinetFamilies.TimberCrib),
+            (new[] { "Bone", "Bones", "Skull", "Antler", "Ribcage", "Pelvis", "Vertebra" }, Ossuary),
+            (new[] { "Fang", "Fangs", "Claw", "Claws", "Horn", "Horns", "Gland", "Glands", "Heart", "Hearts", "Sinew", "Feather", "Feathers", "Bladder", "Mandible", "Paw", "Tooth" }, Apothecary),
+            (new[] { "Core", "Cores", "Ember", "Embers", "Wisp", "Orb", "Orbs", "Essence", "Thunderstone", "Eitr" }, Ember),
+            (new[] { "Resin", "Tar", "Sap", "Ooze" }, Cooper),
+            (new[] { "Coin", "Coins" }, Hoard),
         };
+        // The words of a prefab name: cut at everything that is no letter and where a capital starts a new word.
+        public static List<string> Words(string name)
+        {
+            var L = new List<string>(); int from = 0; name = name ?? "";
+            for (int i = 0; i <= name.Length; i++)
+            {
+                bool end = i == name.Length || !char.IsLetter(name[i]);
+                bool cap = !end && i > from && char.IsUpper(name[i]) && (!char.IsUpper(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1])));
+                if (!end && !cap) continue;
+                if (i > from) L.Add(name.Substring(from, i - from));
+                from = end ? i + 1 : i;
+            }
+            return L;
+        }
+        static string ByWord(string name)
+        {
+            var w = Words(name);
+            foreach (var (words, unit) in looseWords) foreach (var x in words) if (w.Exists(y => string.Equals(x, y, StringComparison.OrdinalIgnoreCase))) return unit;
+            return null;
+        }
+        // Idols and their like by name: the game's and other mods' upgrade idols (their prefabs are named Upgrader...), totems, idols, small figures, and the
+        // tokens some mods give for a biome (a keepsake of a hand's width by the size log, hundreds to a kind).
+        public static readonly string[] IdolPatterns = { "Upgrader*", "*Totem", "*Totem_*", "*Idol*", "*Effigy*", "*Figurine*", "*Statue*", "*Token", "*Token_*" };
         public static readonly string[] NotLoosePatterns = { "*Bar", "*Bar_*", "*Ingot*", "*HallRoom*", "*Scroll*", "*Map*", "*Seed*", "*Bomb*" };
 
         // The unit for one kind in section mode, or null (keep the round-11 cabinet id). `store` = the other mod's title for the kind
@@ -594,16 +690,18 @@ namespace StorageStructures.Logic
             // 1. The other mod's store.
             var byStore = ForTitle(store);
             if (byStore != null) return byStore;
+            // A store of theirs that an older unit of ours stands for (crib, bin, hides, larder): the kind has that unit already, no name of ours moves it.
+            if (CombinedKinds.Loose(sectionId) && first != null && first == CabinetFamilies.ForTitle(store)) return null;
             // 2. Name patterns within a section, then the section.
             if (sectionId == "hides" && Any(ClothPatterns, prefab)) return ClothRack;
             if (sectionId == "ammo") return Any(BoltPatterns, prefab) ? BoltCrate : Fletcher;
             if (sectionId == CabinetFamilies.ValuablesSection) return Any(CoinPatterns, prefab) ? Hoard : Casket;
             if (sectionId == CombinedKinds.MetalSection && Any(SmithPatterns, prefab)) return Smith;
             if (sectionId != null && bySection.TryGetValue(sectionId, out var u)) return u;
-            // 3. Catch-all sections: a plain name pattern.
-            if (CombinedKinds.Loose(sectionId) && !Any(NotLoosePatterns, prefab))
-                foreach (var (pats, unit) in looseNames) if (Any(pats, prefab)) return unit;
+            // 3. Catch-all sections: idols and their like together, then a plain name pattern.
+            if (CombinedKinds.Loose(sectionId) && Any(IdolPatterns, prefab) && !Any(NotLoosePatterns, prefab)) return IdolCab;
             if (StoreKinds.IsJewel(prefab) && first == CabinetFamilies.Tray) return Casket;
+            if (CombinedKinds.Loose(sectionId) && !Any(NotLoosePatterns, prefab)) { var w = Any(ClothPatterns, prefab) ? ClothRack : ByWord(prefab); if (w != null) return w; }
             // 4. A kind no list names while the other mod's lists are installed had NO cabinet in round 11 (its lists decide, and they
             // are silent): it takes what our own section route gives it, a bar the bar pile. Nothing found: null (generic).
             if (first == null)

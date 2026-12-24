@@ -227,14 +227,16 @@ namespace StorageStructures.Logic
 
         // The bars: n boxes (1..CabinetArrange.MaxCopies). Course c (from 0) = bars 2c and 2c+1. Even courses lie across the run (Yaw 90 on
         // the copy: the presenter adds it to the slot's facing, and ShownOrient lays the bar's long side along the turned run).
-        public static List<CopyBox> Bars(int n, float sx, float sy, float sz, float faceYaw, uint seed)
+        public static List<CopyBox> Bars(int n, float sx, float sy, float sz, float faceYaw, uint seed) => Bars(n, sx, sy, sz, faceYaw, seed, BattenH);
+        // `under` = the height of what the first course lies on above the cell's floor (the battens of the pile rack; 0 on a pallet's own deck).
+        public static List<CopyBox> Bars(int n, float sx, float sy, float sz, float faceYaw, uint seed, float under)
         {
             var L = new List<CopyBox>();
             if (n <= 0 || sx <= 0f || sy <= 0f || sz <= 0f) return L;
             n = Math.Min(CabinetArrange.MaxCopies, n);
             bool ax = CabinetArrange.RunAlongX(faceYaw);
             float len = (ax ? sx : sz) * Use, dep = (ax ? sz : sx) * Use;
-            float floor = -sy / 2f + BattenH;
+            float floor = -sy / 2f + under;
             for (int k = 0; k < n; k++)
             {
                 int c = k / 2, side = k % 2;

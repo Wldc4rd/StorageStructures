@@ -72,6 +72,14 @@ namespace StorageStructures.Display
             catch (Exception e) { Plugin.Log?.LogWarning($"Display index: could not list other mods' items ({e.Message})."); }
         }
 
+        // A served dish by the game's own data: eaten, and made by a recipe, in an oven or on the fire; no brew. (The "meal" tag below, without the brews.)
+        public static bool IsMeal(ItemDrop.ItemData.SharedData s)
+        {
+            if (s == null || s.m_itemType != ItemDrop.ItemData.ItemType.Consumable || !(s.m_food > 0f || s.m_foodStamina > 0f || s.m_foodEitr > 0f)) return false;
+            Refresh();
+            return made.Contains(s.m_name ?? "") && !brew.Contains(s.m_name ?? "");
+        }
+
         public static ItemFacts From(ItemDrop.ItemData it)
         {
             Refresh();

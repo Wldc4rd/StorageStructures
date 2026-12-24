@@ -33,12 +33,18 @@ static class R4Tests
                 if (!args.Contains("Vector3") && !args.Contains("box")) continue;   // the unit planner's own Build(idx, ...) is not a draw
                 calls++;
                 var lit = Regex.Matches(args, "\"([a-z ]+)\"").Cast<Match>().Select(x => x.Groups[1].Value).ToList();
-                if (args.Contains("type.Id + \" cell\"")) places.AddRange(UnitTypes.All.Concat(UnitTypes.SectionOnly).Concat(StoreUnits.Types).Select(t => t.Id + " cell"));
+                if (args.Contains("type.Id + \" cell\"")) places.AddRange(UnitTypes.All.Concat(UnitTypes.SectionOnly).Concat(StoreUnits.Types).Concat(WornUnits.Types).Select(t => t.Id + " cell"));
+                else if (args.EndsWith("variant, place")) continue;   // and Pile's
+                  // SetDown's own: its callers' places are read below
+                else if (args.Contains("WornUnits.TrinketBoard + \" cell\"")) places.Add(WornUnits.TrinketBoard + " cell");
                 else if (args.Contains("SizeCap.SamplePlace")) places.Add(SizeCap.SamplePlace);
                 else if (lit.Count > 0) places.Add(lit.Last());
                 else places.Add("<unread: " + args.Trim() + ">");
             }
         }
+        // The set-down helper passes its place on: every caller names a unit's cell.
+        var down = Regex.Matches(System.IO.File.ReadAllText(Src("Display/ShelfPresenter.cs")), @"(?:SetDown|= Pile)\(cell\.transform[^;]*;").Cast<Match>().ToList();
+        if (down.Count == 0 || down.Any(m => !m.Value.Contains("type.Id + \" cell\""))) places.Add("<unread: SetDown>");
         return places.Distinct().ToList();
     }
 
@@ -122,7 +128,7 @@ static class R4Tests
         var onlyFx = new List<IReadOnlyList<string>> { new[] { "Glow" }, new[] { "flare" } };
         Check(LookParts.Keep(onlyFx, true).All(k => k) && LookParts.Keep(chains, false).All(k => k), "RULE strip never worse: a look made only of effect-named parts keeps them all (still drawn); off keeps everything");
         string look = System.IO.File.ReadAllText(Src("Display/ItemLook.cs"));
-        Check(look.Contains("var keep = LookParts.Keep(chains, true);") && look.Contains("if (!keep[ci]) { look.Stripped.Add(r.name); continue; }")
+        Check(look.Contains("var keep = LookParts.Keep(chains, true);") && look.Contains("if (!keep[ci]) { look.Stripped.Add(cands[ci].r.name); continue; }")
               && !look.Contains("AddComponent<Light") && !look.Contains("AddComponent<ParticleSystem") && !look.Contains("AddComponent<Animator") && !look.Contains("CopyComponent")
               && System.Text.RegularExpressions.Regex.Matches(look, @"AddComponent<").Count == 2,
             "RULE copies are meshes only: ItemLook adds exactly a MeshFilter and a MeshRenderer per part (no light, particle system or animator of the item's own), effect-named parts dropped by LookParts");

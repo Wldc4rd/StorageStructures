@@ -79,6 +79,8 @@ namespace StorageStructures.Logic
             new Rule { Place = "casket cell",       Frac = 1.00f, Abs = 0.12f },
             new Rule { Place = "armourcab cell",    Frac = 1.00f, Abs = 0.35f },
             new Rule { Place = "pallet cell",       Frac = 1.00f, Abs = 0.35f },
+            // An idol on its step: three abreast, a foot high at most.
+            new Rule { Place = "idolcab cell",      Frac = 1.00f, Abs = 0.16f, AbsY = StoreUnits.IdolH },
             new Rule { Place = "toolwall cell",     Frac = 1.00f, Abs = 0.35f, AbsY = 0.80f },
         };
 
@@ -90,6 +92,9 @@ namespace StorageStructures.Logic
         {
             new[] { "weaponrack cell", "a weapon lies along its rack's rails at its own length (by design)" },
             new[] { "weaponstand cell", "a long weapon stands at its own length and a shield on edge at its own diameter in the stand's own boxes (SectionPose; by design)" },
+            new[] { "wornpegs cell",     "a worn thing is drawn at the size it has on the character (WornUnits; the unit follows the item)" },
+            new[] { "wornwidepeg cell",  "as the tool pegs" }, new[] { "wornwall cell", "as the tool pegs" }, new[] { "wornwidewall cell", "as the tool pegs" }, new[] { "wornshields cell", "as the tool pegs" },
+            new[] { "wornbigwall cell",  "as the tool pegs" }, new[] { "wornlongrack cell", "as the tool pegs" }, new[] { "wornlongwall cell", "as the tool pegs" }, new[] { "worngreatwall cell", "as the tool pegs" }, new[] { "wornrings cell", "a ring at the size it has on a finger (WornUnits.RingScale)" }, new[] { "wornhelms cell", "as the tool pegs" }, new[] { "wornwidehelms cell", "as the tool pegs" }, new[] { "wornlongwall4 cell", "as the tool pegs" }, new[] { "wornlongwall6 cell", "as the tool pegs" }, new[] { "wornbigstand cell", "as the tool pegs" }, new[] { "worntrinkets cell", "as the tool pegs; a pendant or a trinket a hand long at most (RealSize)" },
             new[] { "timbercrib cell", "logs lie full length in the crib (by design)" },
             new[] { "crib cell",       "logs lie full length in the crib (by design; the round-2 crib)" },
             new[] { "gable mount",     "a trophy on its 0.41 m mount board (by design)" },

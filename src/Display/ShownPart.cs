@@ -69,7 +69,7 @@ namespace StorageStructures.Display
                 }
                 // wow-r1: the mount boards (inside ones within the footprint; the front ones within the roof overhang) and the ties.
                 var frontParts = new List<PartBox>();
-                foreach (var m in r.Mounts) (m.Outside ? frontParts : inParts).Add(GableMounts.Board(m));
+                foreach (var m in r.Mounts) { var to = m.Outside ? frontParts : inParts; to.Add(GableMounts.Board(m)); if (GableMounts.Cleat(d.Size, m) is PartBox cl) to.Add(cl); }
                 inParts.AddRange(r.Ties);
                 foreach (var k in r.Hooks) inParts.Add(HookPlan.Peg(k, st));
                 foreach (var l in r.Lamps) inParts.Add(LightPlan.Peg(l, st));
@@ -78,7 +78,7 @@ namespace StorageStructures.Display
                 if (errs.Count > 0) throw new System.InvalidOperationException($"{d.Prefab} unit furniture: {errs[0]}");
                 float eave = Layout.Eave(d.W, d.H);
                 foreach (var p in r.Places)
-                    if (p.Cy + p.Sy / 2f > eave + 1e-3f || System.Math.Abs(p.Cx) > d.W / 2f + ShelfLayout.LeanDepth + 1e-3f || System.Math.Abs(p.Cz) > d.D / 2f)
+                    if (p.Cy + p.Sy / 2f > eave + 1e-3f || System.Math.Abs(p.Cx) > d.W / 2f + ShelfLayout.LeanDepth + Layout.RackBack(d.Size) + 1e-3f || System.Math.Abs(p.Cz) > d.D / 2f)
                         throw new System.InvalidOperationException($"{d.Prefab} runs: slot {p.Index} outside the shell and lean-tos");
                 cache[d.Size] = r;
             }

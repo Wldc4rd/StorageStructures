@@ -12,19 +12,21 @@ static class FlatTests
     static readonly (string p, float x, float y, float z)[] Flat =
     {
         ("PT_AmberWard", 1.060f, 0.166f, 1.067f), ("ShieldWood", 1.070f, 0.117f, 1.071f), ("ShieldWoodTower", 0.770f, 0.131f, 1.513f),
-        ("ShieldThrowingIron_DO", 0.779f, 0.072f, 0.767f), ("PoV_TreasureMap_Meadows", 0.540f, 0.072f, 0.098f), ("ArmorBerserkerChest", 0.312f, 0.054f, 0.368f),
-        ("TrinketBronzeStamina", 0.359f, 0.021f, 0.394f), ("PickaxeDualMinerIron_DO", 0.615f, 0.060f, 0.581f), ("CryptKey", 0.314f, 0.069f, 0.835f),
+        ("ShieldThrowingIron_DO", 0.779f, 0.072f, 0.767f), ("ArmorBerserkerChest", 0.312f, 0.054f, 0.368f),
+        ("TrinketBronzeStamina", 0.359f, 0.021f, 0.394f), ("PickaxeDualMinerIron_DO", 0.615f, 0.060f, 0.581f),
     };
     static readonly (string p, float x, float y, float z)[] NotFlat =
     {
         ("PT_GemUncutEffect", 0.229f, 0.107f, 0.364f), ("Raspberry", 0.197f, 0.273f, 0.217f), ("ArmorMushroomcallerHelmet_DO", 0.394f, 0.382f, 0.433f), ("PT_HallRoom_Forge_Swamp", 0.530f, 0.321f, 0.502f),
+        // Long and thin is not flat: a bar, a key and a map strip stood on their ends under the older rule (against the LARGER side).
+        ("Item_GoldBar_RtD", 0.305f, 0.124f, 0.623f), ("PoV_TreasureMap_Meadows", 0.540f, 0.072f, 0.098f), ("CryptKey", 0.314f, 0.069f, 0.835f),
     };
 
     public static void Run(Action<bool, string> Check)
     {
         Check(Flat.All(f => ShownOrient.IsFlat(f.x, f.y, f.z)) && NotFlat.All(f => !ShownOrient.IsFlat(f.x, f.y, f.z)),
-            $"RULE flat: y under {ShownOrient.FlatRatio} of the larger of x and z = flat (shields, wards, maps, plates); the jewel/gem slab (0.29), berries, helmets and the hall-room rock are not");
-        Check(ShownOrient.IsFlat(1f, 0.199f, 0.5f) && !ShownOrient.IsFlat(1f, 0.2f, 0.5f) && !ShownOrient.IsFlat(0.5f, 0.2f, 1f) && ShownOrient.IsFlat(0.5f, 0.19f, 1f), "RULE flat threshold: 0.199 of the larger side is flat, 0.2 is not (either horizontal axis)");
+            $"RULE flat: y under {ShownOrient.FlatRatio} of the smaller of x and z = flat (shields, wards, plates); a bar, a key, a map strip; the jewel/gem slab (0.29), berries, helmets and the hall-room rock are not");
+        Check(ShownOrient.IsFlat(1f, 0.099f, 0.5f) && !ShownOrient.IsFlat(1f, 0.1f, 0.5f) && !ShownOrient.IsFlat(0.5f, 0.1f, 1f) && ShownOrient.IsFlat(0.5f, 0.099f, 1f), "RULE flat threshold: 0.198 of the smaller side is flat, 0.2 is not (either horizontal axis)");
         // On a shelf with the cap on: stands on edge, inside the capped cell, broad face to the aisle (its x along the run, its thin y across).
         var cell = SizeCap.Apply(0.54f * 0.9f, 0.45f * 0.9f, 0.45f * 0.9f, "shelf cell", true);
         int bad = 0; string first = null;

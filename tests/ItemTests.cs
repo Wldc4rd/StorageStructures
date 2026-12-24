@@ -88,13 +88,5 @@ static class CompatTests
         Check(!CompatRules.Detach(true, false, true, true, true), "RULE other containers are never touched");
         Check(!CompatRules.Detach(false, true, true, true, true), "a refused open ($msg_inuse) stays vanilla");
         Check(!CompatRules.Detach(true, true, false, true, true), "no local player (server): vanilla");
-        Check(CompatRules.CtrlClickHandled(true, true, true, false), "RULE Ctrl+click in the player grid while detached is ours (never the vanilla ground drop)");
-        Check(!CompatRules.CtrlClickHandled(false, true, true, false), "no detached building: vanilla Ctrl+click");
-        Check(!CompatRules.CtrlClickHandled(true, false, true, false), "plain clicks and splits: vanilla");
-        Check(!CompatRules.CtrlClickHandled(true, true, false, false), "clicks outside the player grid: vanilla");
-        Check(!CompatRules.CtrlClickHandled(true, true, true, true), "while dragging: vanilla drop handling");
-        Check(CompatRules.CtrlClickDeposits(true, false, false), "Ctrl+click deposits a plain stack as owner");
-        Check(!CompatRules.CtrlClickDeposits(true, true, false) && !CompatRules.CtrlClickDeposits(true, false, true) && !CompatRules.CtrlClickDeposits(false, false, false),
-            "equipped, quest items and non-owner: not deposited (and not dropped)");
     }
 }

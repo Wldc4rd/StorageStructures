@@ -100,6 +100,9 @@ static class Program
         LayoutTests.Run(Check);  // 0.4.0 task B
         ItemTests.Run(Check);    // 0.5.0 task B
         CompatTests.Run(Check);  // 0.5.0 task A
+        CtrlClickTests.Run(Check); // a Ctrl-click with a building open deposits or does nothing
+        CloseTests.Run(Check);   // r2 A: a refused close keeps the building
+        RereadTests.Run(Check);  // r2 B: an open window recovers from changed contents
         FreezeTests.Run(Check);  // 0.6.0 task C
         ResilienceTests.Run(Check); // 0.6.0 tasks A, B
         HarmonyClaimTests.Run(Check); // 0.6.0 task A: every patch class is claimed by a part
@@ -151,6 +154,12 @@ static class Program
         R10Tests.Run(Check);           // real-r10: round 9 pins, cloth folds with a baked tint, the bright cap at its cause, shields leaning
         R11Tests.Run(Check);           // section units: the 1 m grid, the unit catalogue, the packer, deposits and restructuring, drawing and picking
         R12Tests.Run(Check);           // round 12: a unit for every storehouse store (orphan count, new units, routing)
+        R13Tests.Run(Check);           // round 13: goods at rest, worn sizes, units grouped by family, settled piles, ring tray, maps as scrolls
+        R14Tests.Run(Check);           // round 14: closed fronts, helmets on stands, twin weapons, long things, felt ring tray, re-sort timer, holding place
+        R15Tests.Run(Check);           // round 15: trophies face the room, gems at real size, idol cabinet, routing, middle racks only when needed
+        R16Tests.Run(Check);           // round 16: clear of uneven stone, casket lid, small valuables, ember cubbies, hoods, the table
+        R17Tests.Run(Check);           // round 17: sizes per sort of trinket, the table by the shelves' size rule, one gem brings the table, ember cubbies
+        R18Tests.Run(Check);           // round 18: served dishes 20 cm at most by every way a thing is drawn, the late Ctrl, the delete box
         LabelTests.Run(Check);         // real-r3 step 1: the stuck crosshair label (eye inside a box, behind the view, empty when nothing)
         RealTests3.Run(Check);         // real-r2 step 4: bunch kinds' bulk in produce crates; off = round 1; never worse; label
         System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");

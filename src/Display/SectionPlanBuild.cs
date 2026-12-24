@@ -30,21 +30,48 @@ namespace StorageStructures.Display
                 foreach (var m in se.Models)
                 {
                     if (extra.Contains(m.Key)) continue;
-                    string cab = null;
-                    if (m.HasModel && cabinetOf != null) { try { cab = cabinetOf(m, sid); } catch { cab = null; } }
-                    if (cab != null && !cab.Split(CabinetFamilies.AltMark).Any(UnitTypes.IsCabinet)) cab = null;
-                    if (storeUnits && m.HasModel)
-                    {
-                        string store = null;
-                        try { store = storeOf != null && m.Prefab != null ? storeOf(m.Prefab) : null; } catch { store = null; }
-                        string unit = null;
-                        try { unit = StoreUnits.Route(sid, m.Prefab, store, cab, m.Stacks); } catch { unit = null; }
-                        if (unit != null) cab = unit;
-                    }
-                    L.Add(new PackKind { Key = m.Key, Prefab = m.Prefab, SectionId = sid, Cabinet = cab, Variant = m.ShownVariant, Stacks = m.Stacks, Fullness = m.Fullness, HasModel = m.HasModel });
+                    string cab = CabinetFor(m, sid, cabinetOf, storeUnits, storeOf);
+                    L.Add(new PackKind { Key = m.Key, Prefab = m.Prefab, SectionId = sid, Cabinet = cab, Variant = m.ShownVariant, Stacks = m.Stacks, Fullness = m.Fullness, HasModel = m.HasModel, Units = m.Total });
                 }
             }
             return L;
+        }
+
+        // The cabinet id of one kind by those routes (null = the plain shelves).
+        static string CabinetFor(ModelEntry m, string sid, Func<ModelEntry, string, string> cabinetOf, bool storeUnits, Func<string, string> storeOf)
+        {
+            string cab = null;
+            if (m.HasModel && cabinetOf != null) { try { cab = cabinetOf(m, sid); } catch { cab = null; } }
+            if (cab != null && !cab.Split(CabinetFamilies.AltMark).Any(UnitTypes.IsCabinet)) cab = null;
+            if (!storeUnits || !m.HasModel) return cab;
+            string store = null, unit = null;
+            try { store = storeOf != null && m.Prefab != null ? storeOf(m.Prefab) : null; } catch { store = null; }
+            try { unit = StoreUnits.Route(sid, m.Prefab, store, cab, m.Stacks); } catch { unit = null; }
+            return unit ?? cab;
+        }
+        // The place a kind is drawn at once it is sorted ("ember cell"), as if it were alone of its family: the size it has there is the size it has while it
+        // waits (RealSize.LooseScale). How many there are does not change it, so a heap does not change its sizes as goods come in.
+        public static string PlaceOf(ModelEntry m, string sid, Func<ModelEntry, string, string> cabinetOf, bool storeUnits, Func<string, string> storeOf)
+            => SectionCatalogue.Get(SectionCatalogue.SpecFor(CabinetFor(m, sid, cabinetOf, storeUnits, storeOf), 1, 1)).Draw + " cell";
+
+        // WORN SIZE (after the routes above, before the packer): a kind the game wears or wields takes the unit its measured size fits (WornUnits.Pick),
+        // whatever store or section it has; none fits, or `units` false (a building too crowded for them), and it goes to a plain shelf as a
+        // crate with its picture (Worn). `sizeOf` = the worn model's size, null when unknown (then the kind keeps its route).
+        public static List<PackKind> WornRoutes(List<PackKind> kinds, DisplayIndex idx, Func<string, (float x, float y, float z)?> sizeOf, bool units)
+        {
+            if (kinds == null || sizeOf == null || idx == null) return kinds;
+            var types = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var se in idx.Sections) foreach (var m in se.Models) types[m.Key] = m.Type;
+            foreach (var k in kinds)
+            {
+                if (!k.HasModel || !types.TryGetValue(k.Key, out var type)) continue;
+                var cls = WornUnits.ClassOf(type, k.SectionId, k.Prefab);
+                if (cls == WornClass.None) continue;
+                var s = sizeOf(k.Prefab);
+                if (s == null) continue;
+                k.Worn = true; k.Cabinet = units ? WornUnits.Pick(cls, s.Value.x, s.Value.y, s.Value.z) : null;
+            }
+            return kinds;
         }
 
         public static SectionPlan Plan(DisplayIndex idx, SectionGrid grid, Func<ModelEntry, string, string> cabinetOf, UnitPlan bayPlan, int modelsPerSlot, int cap, SectionPlan previous = null)
@@ -52,13 +79,30 @@ namespace StorageStructures.Display
         public static SectionPlan Plan(DisplayIndex idx, SectionGrid grid, Func<ModelEntry, string, string> cabinetOf, UnitPlan bayPlan, int modelsPerSlot, int cap, SectionPlan previous, bool storeUnits, Func<string, string> storeOf)
             => Guarded(grid, Kinds(idx, cabinetOf, bayPlan, storeUnits, storeOf), storeUnits ? Kinds(idx, cabinetOf, bayPlan) : null, modelsPerSlot, cap, previous);
 
+        // The same guard with the worn units in front: `worn` = the kinds with the worn units, `with` and `without` as below, their worn kinds as
+        // crates. The first plan that leaves the fewest kinds unshown is used; its number is kept (Variant) so the patches between repacks
+        // route the kinds the same way.
+        public static SectionPlan Guarded(SectionGrid grid, List<PackKind> worn, List<PackKind> with, List<PackKind> without, int modelsPerSlot, int cap, SectionPlan previous)
+        {
+            SectionPlan best = null; int i = 0;
+            foreach (var kinds in new[] { worn, with, without })
+            {
+                int v = i++;
+                if (kinds == null) continue;
+                var p = SectionPacker.PackWallsFirst(grid, kinds, modelsPerSlot, cap, previous); p.Variant = v; p.StoreUnitsGuarded = v == 2;
+                if (best == null || p.NotShownKinds < best.NotShownKinds) best = p;
+                if (best.NotShownKinds == 0) break;
+            }
+            return best;
+        }
+
         // GUARD (as the cabinets' guard in UnitPlanner): the store units never mean more kinds not shown. With them on, the plan is packed
         // both ways; when the plan with store units would count more kinds not shown than the plan without (a small, crowded building
         // where more families each claim a unit), the plan without is used for this repack. `without` null = no comparison.
         public static SectionPlan Guarded(SectionGrid grid, List<PackKind> with, List<PackKind> without, int modelsPerSlot, int cap, SectionPlan previous)
         {
             var a = SectionPacker.Pack(grid, with, modelsPerSlot, cap, previous);
-            if (without == null) return a;
+            if (without == null || a.NotShownKinds == 0) return a;   // nothing left out: no second pack
             var b = SectionPacker.Pack(grid, without, modelsPerSlot, cap, previous);
             if (a.NotShownKinds <= b.NotShownKinds) return a;
             b.StoreUnitsGuarded = true;

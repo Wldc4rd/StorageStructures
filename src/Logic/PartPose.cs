@@ -79,6 +79,41 @@ namespace StorageStructures.Logic
             return (x0, y0, z0, x1, y1, z1);
         }
 
+        // SQUARED UP. Many models are authored a few to forty-five degrees off their root, so the box round the TURNED box is larger than the model
+        // and its lowest corner lies under it: the copy hung in the air by that much and was fitted too small. The turn that brings this part's own
+        // axes onto the nearest root axes (3 x 3, rows): the look is measured and drawn in that frame when it is tighter there (Tighter).
+        public float[] Square()
+        {
+            float[] r = { R00, R01, R02, R10, R11, R12, R20, R21, R22 };
+            var p = new float[9]; var rowUsed = new bool[3]; var colUsed = new bool[3];
+            for (int k = 0; k < 3; k++)
+            {
+                int bi = -1, bj = -1; float best = -1f;
+                for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) if (!rowUsed[i] && !colUsed[j] && Math.Abs(r[i * 3 + j]) > best + 1e-6f) { best = Math.Abs(r[i * 3 + j]); bi = i; bj = j; }
+                rowUsed[bi] = colUsed[bj] = true; p[bi * 3 + bj] = r[bi * 3 + bj] < 0f ? -1f : 1f;
+            }
+            float det = p[0] * (p[4] * p[8] - p[5] * p[7]) - p[1] * (p[3] * p[8] - p[5] * p[6]) + p[2] * (p[3] * p[7] - p[4] * p[6]);
+            if (det < 0f)
+            {
+                // The nearest signed axes came out left-handed: the weakest one is turned round.
+                int wi = 0, wj = 0; float weak = 2f;
+                for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) if (p[i * 3 + j] != 0f && Math.Abs(r[i * 3 + j]) < weak) { weak = Math.Abs(r[i * 3 + j]); wi = i; wj = j; }
+                p[wi * 3 + wj] = -p[wi * 3 + wj];
+            }
+            var a = new float[9];   // P x R transposed
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { float v = 0f; for (int k = 0; k < 3; k++) v += p[i * 3 + k] * r[j * 3 + k]; a[i * 3 + j] = v; }
+            return a;
+        }
+        // The matrix M (3 x 4, rows) seen in the turned frame.
+        public static float[] Turned(float[] a, float[] m)
+        {
+            var q = new float[12];
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) q[i * 4 + j] = a[i * 3] * m[j] + a[i * 3 + 1] * m[4 + j] + a[i * 3 + 2] * m[8 + j];
+            return q;
+        }
+        public const float TighterBy = 0.93f;   // the squared frame is taken only when its box is at least 7 % smaller by volume
+        public static bool Tighter(float x, float y, float z, float sx, float sy, float sz) => sx * sy * sz < TighterBy * x * y * z;
+
         static float Len(float x, float y, float z) => (float)Math.Sqrt(x * x + y * y + z * z);
         static void Any(float ux, float uy, float uz, out float vx, out float vy, out float vz)
         {

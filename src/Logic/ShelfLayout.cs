@@ -70,7 +70,7 @@ namespace StorageStructures.Logic
 
         // Layout.Check for parts that may stand outside the side walls by up to LeanDepth (+ Overhang for a slope) in x only.
         public static List<string> CheckOutside(List<PartBox> L, float w, float h, float d)
-            => Layout.Check(L, w + 2f * LeanDepth, h, d);
+            => Layout.Check(L, w + 2f * (LeanDepth + Layout.RackClear), h, d);
         public const int RackBudget = 240;        // visual parts for the racks of one size (tests)
         public const int RackColliderBudget = 8;  // one box per rack (an island's two faces share one)
 
@@ -98,7 +98,7 @@ namespace StorageStructures.Logic
         public static List<Rack> OutsideRacks(Size s, float w, float h, float d)
         {
             var L = new List<Rack>();
-            float hx = w / 2f, hz = d / 2f - LeanEnd;
+            float hx = w / 2f + Layout.RackBack(s), hz = d / 2f - LeanEnd;   // clear of uneven stone
             int levels = OutsideLevels(w, h);
             Add(L, "lean-left", -hx - LeanDepth, -hx, -hz, hz, -1, 0, levels, outside: true);
             Add(L, "lean-right", hx, hx + LeanDepth, -hz, hz, 1, 0, levels, outside: true);
@@ -119,7 +119,7 @@ namespace StorageStructures.Logic
         public static List<Rack> Racks(Size s, float w, float h, float d)
         {
             var L = new List<Rack>();
-            float hx = w / 2f - Layout.ColT, hz = d / 2f - Layout.ColT;
+            float hx = w / 2f - Layout.ColT - Layout.RackBack(s), hz = d / 2f - Layout.ColT - Layout.RackBack(s);
             float depth = s == Size.Warehouse ? WarehouseDepth : ShedDepth;
             int levels = Levels(w, h);
             Add(L, "left", -hx, -hx + depth, -hz, hz, 1, 0, levels);
@@ -196,6 +196,21 @@ namespace StorageStructures.Logic
             p.Sy = a.Sy * fillH;
             return p;
         }
+
+        // A cell's box in a UNIT's own run: as CellPlace; a type whose cells span the unit runs the box over the run's whole length.
+        public static SlotPlace CellPlaceIn(Rack run, List<SlotPlace> places, BayInfo bay, UnitType t, int cell)
+        {
+            var p = CellPlace(places, bay, t.CellsPerLevel, cell, t.CellFillH);
+            if (t.Span <= 0) return p;
+            if (run.AlongZ) { p.Cz = (run.Z0 + run.Z1) / 2f; p.Sz = run.Length; } else { p.Cx = (run.X0 + run.X1) / 2f; p.Sx = run.Length; }
+            return p;
+        }
+
+        // GOODS REST ON THEIR BOARD. Most arrangements draw inside the cell's box shrunk to FillBox about its CENTRE, which left everything
+        // standing (1 - FillBox) / 2 of the cell's height above the board. The shrunk box now stands on the cell's floor: this is how far it
+        // is lowered. Not for what hangs (it hangs from the top) nor for an arrangement that uses the whole cell.
+        public const float FillBox = 0.9f;
+        public static float RestDrop(bool stands, bool wholeCell, float sy) => stands && !wholeCell ? sy * (1f - FillBox) / 2f : 0f;
 
         // Every slot in plan order: rack, bay, level (bottom first), column within the bay. Index = position in the list.
         public static List<SlotPlace> Places(List<Rack> racks)

@@ -135,7 +135,7 @@ static class OrientTests
         if (System.IO.File.Exists(root + "ItemLook.cs") && System.IO.File.Exists(root + "ShelfPresenter.cs"))
         {
             string look = System.IO.File.ReadAllText(root + "ItemLook.cs"), pres = System.IO.File.ReadAllText(root + "ShelfPresenter.cs");
-            Check(look.Contains("ShownOrient.MaxNatural);") && look.Contains("public int Build(Transform parent, Vector3 boxSize, float yaw, int variant, string place, bool hang = false, bool face = false, bool onEdge = false)"),
+            Check(look.Contains(": ShownOrient.AtPlace(B.size.x") && System.IO.File.ReadAllText(root + "../Logic/ShownOrient.cs").Contains(": Fit(bx, by, bz, c.x, c.y, c.z, faceYaw, MaxNatural);") && look.Contains("public int Build(Transform parent, Vector3 boxSize, float yaw, int variant, string place, bool hang = false, bool face = false, bool onEdge = false)"),
                 "RULE natural size: ItemLook.Build fits with ShownOrient.MaxNatural and takes no scale argument");
             int calls = 0, withScale = 0;
             foreach (var line in pres.Split('\n'))

@@ -270,8 +270,10 @@ namespace StorageStructures.UI
         {
             if (!AdminPanel.ReleasesFirst(action)) { send(); return; }
             var zdo = open ? Warehouse.Zdo(open) : null;
-            releasedSend = send; releasedAt = Time.unscaledTime; awaitingAnswer = false;
             CloseFromButton();
+            string why = AdminPanel.WhyNotSent(GuiAccess.ScreenUp(InventoryGui.instance));
+            if (why != null) { SetPanelStatus(why); return; }   // another mod refused the close: still in use, the server would refuse
+            releasedSend = send; releasedAt = Time.unscaledTime; awaitingAnswer = false;
             if (zdo != null && ZDOMan.instance != null) ZDOMan.instance.ForceSendZDO(zdo.m_uid);
             Say(AdminPanel.ClosedToAsk);
         }

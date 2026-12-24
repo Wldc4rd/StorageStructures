@@ -48,8 +48,16 @@ namespace StorageStructures.Display
         SectionGrid grid;
         Transform unitsRoot;
         readonly Dictionary<string, Transform> unitRoots = new Dictionary<string, Transform>(StringComparer.Ordinal);
-        float lastRepack = float.NegativeInfinity;
-        int repackRevision = -1;
+        readonly ResortClock clock = new ResortClock();
+        // The holding place (HoldingSite, HoldingPile; pure): what came in since the last sort, the heap being worked out, and the one drawn.
+        readonly UnsortedStock stock = new UnsortedStock();
+        UnsortedMode shownMode;
+        Transform holdRoot;
+        HoldingSite holdSite;
+        int holdSig;
+        List<(ModelEntry m, int stacks)> heapOf = new List<(ModelEntry, int)>();
+        List<HeapPiece> heap = new List<HeapPiece>();
+        System.Threading.Tasks.Task<List<HeapPiece>> settling;
         bool sectionsOn;
         int shownRevision = -1, shownKey = -1, shownMap = -1;
         float next;
@@ -181,18 +189,42 @@ namespace StorageStructures.Display
             int mapVersion = cabinets ? Compat.StorehouseLists.Version : -1;
             // real-r1 step 4: the lights follow the camera's distance on this same pass: no rebuild, nothing allocated.
             Lights();
-            if (idx.Revision == shownRevision && key == shownKey && mapVersion == shownMap) return;
+            bool sections = SectionMode.On(DisplayConfig.SectionUnits != null && DisplayConfig.SectionUnits.Value, cabinets);
+            key = unchecked(key * 31 + (sections ? 1 : 0));
+            key = unchecked(key * 31 + (DisplayConfig.StoreUnits == null || DisplayConfig.StoreUnits.Value ? 1 : 0));   // a flip of Store units re-plans
+            key = unchecked(key * 31 + DrawKey());
+            // The key is whole here: nothing is mixed into it after the comparison. An owed look by the re-sort timer (a new slot of world time
+            // has begun and the contents moved) is a pass of its own, since the drawn revision is already the current one.
+            bool sameSettings = key == shownKey && mapVersion == shownMap;
+            bool owed = sections && (shownSections == null || clock.Look(WorldTime, ResortMinutes, idx.Revision));
+            // Where unsorted goods are shown: the server's choice; on the plain shelves when nothing is ever re-sorted or the building has no free floor for it.
+            var mode = sections && ResortMinutes > 0 && DisplayConfig.Unsorted != null ? DisplayConfig.Unsorted.Value : UnsortedMode.Shelves;
+            HeapDone();
+            if (!RestructureRule.PassNeeded(idx.Revision == shownRevision && mode == shownMode, sameSettings, !owed)) return;
             if (rebuiltFrame == Time.frameCount) { next = Time.time; return; }   // another building rebuilt this frame: next frame
             rebuiltFrame = Time.frameCount;
+            // What waits in the holding place is left out of the racks' index until the next sort; the pick table and the counts see everything (whole).
+            var whole = idx; var site = HoldingSites.For(mode, def.Size, def.W, def.H, def.D);
+            var lookup = ShownRules.CabinetLookup(cabinets, map, crates, trays, bunchCrates, jewels, combined);
+            // The scale each kind lies at in the holding place: the shelves' own size rule (RealSize.LooseScale), by the unit the kind is sorted into.
+            bool store = DisplayConfig.StoreUnits == null || DisplayConfig.StoreUnits.Value; var storeOf = map != null && map.Stores > 0 ? (Func<string, string>)map.For : null;
+            looseAt.Clear();
+            if (sections && site != null) foreach (var se in idx.Sections) foreach (var m in se.Models) looseAt[m.Key] = (se.Section.Id, SectionPlanBuild.PlaceOf(m, se.Section.Id, lookup, store, storeOf));
+            var waiting = new List<(ModelEntry m, int stacks)>();
+            bool sortNow = shownSections == null || !sameSettings || stock.None;
+            if (sections && !sortNow)
+            {
+                stock.Lower(idx);
+                if (site != null) foreach (var se in idx.Sections) foreach (var m in se.Models) { var u = stock.Of(m); if (u.units > 0 && Lies(site, m)) waiting.Add((m, u.stacks)); }
+                if (waiting.Count > 0 && clock.Look(WorldTime, ResortMinutes, idx.Revision)) { sortNow = true; waiting.Clear(); }
+                if (waiting.Count > 0) idx = stock.SortedPart(idx, m => Lies(site, m));
+            }
             // wow-r1: the gable mounts and rafter segments this size offers, when their switches are on.
             var extras = ShownRules.ExtrasFor(cabinets, trophies, runs.Mounts.Count, rafters, runs.Segments.Count, hooks, runs.Hooks.Count, bunches, bunchCrates);
-            var lookup = ShownRules.CabinetLookup(cabinets, map, crates, trays, bunchCrates, jewels, combined);
             var plan = UnitPlanner.Plan(idx, runs.All, tierSlots, mps, CapFor(container, mps), lookup, extras);
             // Section units: the racks divided into 1 m sections and furnished with modular units (SectionPacker); the bay plan still
             // decides the extra places (gables, rafters, hooks) and is the switch-off path. In section mode the bays draw nothing.
-            bool sections = SectionMode.On(DisplayConfig.SectionUnits != null && DisplayConfig.SectionUnits.Value, cabinets);
-            key = unchecked(key * 31 + (sections ? 1 : 0));
-            key = unchecked(key * 31 + (DisplayConfig.StoreUnits == null || DisplayConfig.StoreUnits.Value ? 1 : 0));   // round 12: a flip of Store units re-plans
+            ItemLook.Life = sections;
             if (sections != sectionsOn)
             {
                 // The mode flipped: clear whichever drawing the other mode left (the bays' roots or the units' roots) and plan afresh.
@@ -215,10 +247,13 @@ namespace StorageStructures.Display
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int made = 0;
             int unitsDrawn = 0;
-            if (sections) made += Sections_(idx, plan, lookup, mps, boxedSig, ref changed, out unitsDrawn);
+            if (sections) made += Sections_(idx, plan, lookup, mps, boxedSig, sortNow, ref changed, out unitsDrawn);
             else foreach (int b in changed) made += RebuildBay(b, plan.Bays[b]);
             ItemLook.SizeTail();   // real-r4 step 6: the size log says how many kinds it left out
             ItemLook.EmissionTail();   // dev only: how many kinds carry an emissive material
+            idx = whole;
+            Hold(site, waiting);
+            shownMode = mode;
             bool roofsMoved = Roofs(plan);
             // wow-r1: the extras are redrawn as one group when what they show moved (a trophy kind in or out, a bundle more or fewer).
             if (plan.ExtrasSignature != extrasShown) { made += RebuildExtras(plan); extrasShown = plan.ExtrasSignature; roofsMoved = true; }
@@ -227,6 +262,7 @@ namespace StorageStructures.Display
             {
                 if (sections) PickTableBuild.FromSections(shownSections, plan, idx, Picks, runs.Mounts, runs.Segments, runs.Hooks, def.Size, boxed, irregular);
                 else PickTableBuild.From(plan, runs.Bays, runs.Places, idx, Picks, runs.Mounts, runs.Segments, runs.Hooks, runs.All, def.Size, boxed, irregular);
+                HeapPicks();
             }
             shown = plan;
             shownRevision = idx.Revision;
@@ -239,35 +275,42 @@ namespace StorageStructures.Display
             Plugin.Log.LogInfo(sections ? SectionStatLine(container.m_name, idx, shownSections, unitsDrawn, made, ms) : StatLine(container.m_name, idx, plan, changed.Count, made, ms));
         }
 
-        // Section mode, one pass: when a repack is due (RestructureRule.Due: the first plan; then at most every Restructure seconds
-        // and only after a change; 0 = every change) the packer runs over the previous plan (units kept where they stand); otherwise
+        // The settings that change only the drawing, as one number: part of the pass's key, so a flip of one redraws at once.
+        int DrawKey() => unchecked((((sheets ? 1 : 0) + (lidOnlyDifferent ? 2 : 0) + (irregular ? 4 : 0) + (ItemLook.FoldOn ? 8 : 0)) * 1009
+            + (DisplayConfig.EmissionCap != null ? (int)Math.Round(EmissionCap.Factor(DisplayConfig.EmissionCap.Value) * 100f) : 100)) * 1009
+            + (DisplayConfig.BrightnessCap != null ? (int)Math.Round(BrightCap.Factor(DisplayConfig.BrightnessCap.Value) * 100f) : 100));
+
+        // Section mode, one pass: for the first plan, after a flip of a setting, and when the re-sort timer says so (ResortClock) the packer runs over the previous plan (units kept where they stand); otherwise
         // the previous plan is PATCHED (a new kind or an overflow shows on a free generic shelf cell at once, no unit moves). Then the
         // units whose place or contents moved are rebuilt and the places that lost their unit are emptied (SectionPlan.ChangedUnits);
         // a flip of a drawing switch (boxedSig) redraws every unit once, as the bays do. Returns renderers made; `changed` gets one
         // entry per unit redrawn so the recount rule (changed bays > 0) runs as before.
-        int Sections_(DisplayIndex idx, UnitPlan bayPlan, Func<ModelEntry, string, string> lookup, int mps, int boxedSig, ref List<int> changed, out int unitsDrawn)
+        int Sections_(DisplayIndex idx, UnitPlan bayPlan, Func<ModelEntry, string, string> lookup, int mps, int boxedSig, bool sortNow, ref List<int> changed, out int unitsDrawn)
         {
             if (grid == null) grid = SectionGrid.Build(runs.All, def.W, def.H);
             if (!unitsRoot) { unitsRoot = new GameObject("units").transform; unitsRoot.SetParent(root.transform, false); }
-            int seconds = DisplayConfig.RestructureSeconds != null ? DisplayConfig.RestructureSeconds.Value : RestructureRule.DefaultSeconds;
-            bool changedSince = idx.Revision != repackRevision;
             bool storeUnits = DisplayConfig.StoreUnits == null || DisplayConfig.StoreUnits.Value;
             var shMap = DisplayConfig.Cabinets.Value ? Compat.StorehouseLists.Current() : null;
             Func<string, string> storeOf = shMap != null && shMap.Stores > 0 ? (Func<string, string>)shMap.For : null;
             var kinds = SectionPlanBuild.Kinds(idx, lookup, bayPlan, storeUnits, storeOf);
-            var kindsPlain = storeUnits ? SectionPlanBuild.Kinds(idx, lookup, bayPlan) : null;   // the guard's comparison (SectionPlanBuild.Guarded)
-            SectionPlan next;
-            bool repacked = RestructureRule.Due(Time.time, lastRepack, seconds, changedSince, shownSections != null);
+            var kindsPlain = storeUnits ? SectionPlanBuild.WornRoutes(SectionPlanBuild.Kinds(idx, lookup, bayPlan), idx, ItemLook.WornSize, false) : null;   // the guard's comparison (SectionPlanBuild.Guarded)
+            // Worn things at worn size: first with their own units, then (a building too crowded for them) as crates with their picture.
+            var kindsWorn = SectionPlanBuild.WornRoutes(SectionPlanBuild.Kinds(idx, lookup, bayPlan, storeUnits, storeOf), idx, ItemLook.WornSize, true);
+            SectionPlanBuild.WornRoutes(kinds, idx, ItemLook.WornSize, false);
+            // The plan as it stands with the new goods put to wait; the timer looks at it and may ask for a packing over it.
+            SectionPlan next = shownSections == null || sortNow ? null : RestructureRule.Patch(shownSections, shownSections.Variant == 0 ? kindsWorn : shownSections.Variant == 2 ? kindsPlain ?? kinds : kinds, mps, CapFor(container, mps));
+            bool looked = next != null && clock.Look(WorldTime, ResortMinutes, idx.Revision);
+            bool repacked = next == null || clock.Sort(WorldTime, ResortMinutes, idx.Revision, next);
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (repacked)
             {
-                next = SectionPlanBuild.Guarded(grid, kinds, kindsPlain, mps, CapFor(container, mps), shownSections);
-                lastRepack = Time.time; repackRevision = idx.Revision;
+                next = SectionPlanBuild.Guarded(grid, kindsWorn, kinds, kindsPlain, mps, CapFor(container, mps), shownSections);
+                clock.Done(WorldTime, idx.Revision); stock.Sorted(idx);
                 int moved = SectionPlan.UnitsMoved(shownSections, next);
                 double pms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 if (Plugin.DevCommandsOn && shownSections != null && (moved > 0 || next.Fresh)) Plugin.Log.LogInfo(RestructureRule.Line(moved, pms, next.Fresh));
             }
-            else next = RestructureRule.Patch(shownSections, shownSections != null && shownSections.StoreUnitsGuarded ? kindsPlain ?? kinds : kinds, mps, CapFor(container, mps));
+            if (looked && !repacked) stock.Sorted(idx);   // nothing waited: what came in found its own place
             var (draw, clear) = SectionPlan.ChangedUnits(shownSections, next);
             if (shownSections != null && boxedSig != boxedShown) { draw = next.Units.Select(u => u.PlaceKey).ToList(); }
             int made = 0;
@@ -280,8 +323,105 @@ namespace StorageStructures.Display
             return made;
         }
 
+        // What each kind's place is once sorted (its section, its unit's place), for the size it lies at while it waits.
+        readonly Dictionary<string, (string section, string place)> looseAt = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        float LooseScale(ItemLook look, string key)
+        {
+            looseAt.TryGetValue(key, out var at); var b = look.B.size; float worn = 0f;
+            if (WornUnits.ClassOf(look.ItemType, at.section, look.Prefab) != WornClass.None && ItemLook.GetWorn(look.Prefab) is ItemLook w) worn = Mathf.Max(w.B.size.x, Mathf.Max(w.B.size.y, w.B.size.z)) * w.MostScale(null);   // as long as it is drawn on its rack or board
+            return RealSize.LooseScale(look.Prefab, look.ItemType, at.section, at.place, b.x, b.y, b.z, worn, ItemLook.Cap, look.Meal);
+        }
+
+        // Whether a kind can lie in the holding place (it has a model, and room for it there); else it waits on the shelves.
+        bool Lies(HoldingSite site, ModelEntry m)
+        {
+            var look = m.HasModel ? ItemLook.Get(m.Prefab) : null;
+            if (look == null) return false; var b = look.B.size * LooseScale(look, m.Key);
+            return HoldingPile.Fits(site, b.x, b.y, b.z);
+        }
+
+        // The holding place for what waits now. Nothing moved = nothing done. Else the heap is worked out ONCE, on another thread (pure numbers, no game object
+        // is touched there), and drawn when it is ready (HeapDone); until then the old one stays.
+        void Hold(HoldingSite site, List<(ModelEntry m, int stacks)> waiting)
+        {
+            waiting.Sort((a, b) => string.CompareOrdinal(a.m.Key, b.m.Key));
+            int sig = 17; unchecked { if (waiting.Count > 0) sig = sig * 31 + (int)site.Mode; foreach (var w in waiting) sig = (sig * 31 + SectionPlan.StableHash(w.m.Key)) * 31 + w.stacks; }
+            if (sig == holdSig) { heapOf = waiting; return; }   // the same kinds and stacks in the same order: only their totals may have moved
+            holdSig = sig; heapOf = waiting; settling = null;
+            if (waiting.Count == 0) { heap = new List<HeapPiece>(); holdSite = null; if (holdRoot) Destroy(holdRoot.gameObject); holdRoot = null; return; }
+            holdSite = site;
+            var pieces = new List<(int item, float x, float y, float z, uint seed)>(); var nth = new int[waiting.Count];
+            foreach (int i in HoldingPile.Pick(waiting.ConvertAll(w => w.stacks)))
+            {
+                var bl = ItemLook.Get(waiting[i].m.Prefab); var b = bl.B.size * LooseScale(bl, waiting[i].m.Key);
+                pieces.Add((i, b.x, b.y, b.z, ScrollRack.Seed(waiting[i].m.Prefab, nth[i]++, 14)));
+            }
+            settling = System.Threading.Tasks.Task.Run(() => HoldingPile.Settle(site, pieces));
+        }
+
+        void HeapDone()
+        {
+            if (settling == null) return;
+            if (!settling.IsCompleted) { next = Time.time + 0.1f; return; }
+            heap = settling.GetAwaiter().GetResult(); settling = null;
+            if (holdRoot) Destroy(holdRoot.gameObject);
+            holdRoot = new GameObject("holding").transform;
+            holdRoot.SetParent(root.transform, false);
+            var parts = HoldingSites.Parts(holdSite, Layout.StyleOf(def.Size));
+            for (int i = 0; i < parts.Count; i++) StorageStructures.Models.PlacePart(holdRoot, i, parts[i]);
+            foreach (var p in heap)
+            {
+                var q = HoldingPile.At(holdSite, p); var m = heapOf[p.Item].m;
+                var at = new GameObject("lies");
+                at.transform.SetParent(holdRoot, false);
+                at.transform.localPosition = new Vector3(q.x, q.y, q.z);
+                at.transform.localRotation = Quaternion.Euler(0f, q.yaw, 0f) * Quaternion.Euler(0f, 0f, q.lean);
+                var lk = ItemLook.Get(m.Prefab); lk.BuildLaid(at.transform, m.ShownVariant, p.L / Mathf.Max(1e-4f, Mathf.Max(lk.B.size.x, Mathf.Max(lk.B.size.y, lk.B.size.z))));
+            }
+            HoldSign(heapOf.Sum(w => w.stacks) - heap.Count);
+            // Dev only, once a heap: a table with three gems on it looks empty from a few metres; the log says it stands and what lies there.
+            if (Plugin.DevCommandsOn) Plugin.Log.LogInfo(HoldingPile.Line(holdSite.Mode, heap, i => heapOf[i].m.Prefab));
+            HeapPicks();
+        }
+
+        // The pieces of the heap under the crosshair name, after the racks' own boxes.
+        void HeapPicks()
+        {
+            if (Picks == null || holdSite == null || settling != null) return;
+            foreach (var p in heap)
+            {
+                var m = heapOf[p.Item].m;
+                foreach (var b in HoldingPile.Boxes(holdSite, p)) Picks.Add(new PickBox { Cx = b.Cx, Cy = b.Cy, Cz = b.Cz, Sx = b.Sx, Sy = b.Sy, Sz = b.Sz, Key = m.Key, Prefab = m.Prefab, Token = m.Token, Total = m.Total });
+            }
+        }
+
+        // The sign: a line of text in the game's own font on the board toward the door. No font: the bare board.
+        void HoldSign(int more)
+        {
+            try
+            {
+                var font = Jotunn.Managers.GUIManager.Instance?.TMP_AveriaSansLibre;
+                if (!font) return;
+                var s = HoldingSites.Sign(holdSite);
+                var go = new GameObject("sign");
+                go.transform.SetParent(holdRoot, false);
+                go.transform.localPosition = new Vector3(s.Cx, s.Cy, s.Cz);
+                go.transform.localRotation = Quaternion.Euler(0f, s.Yaw, 0f);
+                var t = go.AddComponent<TMPro.TextMeshPro>();
+                t.font = font; t.rectTransform.sizeDelta = new Vector2(s.Sx * 0.92f, s.Sy * 0.92f);
+                t.enableAutoSizing = true; t.fontSizeMin = 0.1f; t.fontSizeMax = 1.2f;
+                t.alignment = TMPro.TextAlignmentOptions.Center; t.color = new Color(0.13f, 0.09f, 0.05f);
+                t.text = HoldingPile.SignText(more);
+            }
+            catch (Exception e) { Plugin.Log.LogInfo($"Shown contents: the holding place has no sign text ({e.GetType().Name})."); }
+        }
+
+        static int ResortMinutes => DisplayConfig.ResortMinutes != null ? DisplayConfig.ResortMinutes.Value : ResortClock.DefaultMinutes;
+        static double WorldTime => ZNet.instance ? ZNet.instance.GetTimeSeconds() : Time.timeAsDouble;   // the same number on every player's game
+
         void ClearUnits()
         {
+            Hold(null, new List<(ModelEntry m, int stacks)>());
             foreach (var kv in unitRoots) if (kv.Value) Destroy(kv.Value.gameObject);
             unitRoots.Clear();
         }
@@ -309,7 +449,7 @@ namespace StorageStructures.Display
             {
                 var cells = new List<(int Cell, string Key, string Prefab, int Variant, int Models, int Stacks, string Sec)>();
                 foreach (var c in u.Cells) if (c.Cell / Math.Max(1, perBay) == bi) cells.Add((c.Cell % Math.Max(1, perBay), c.Key, c.Prefab, c.Variant, c.Models, c.Stacks, c.SectionId));
-                if (cells.Count == 0 && bi > 0) continue;
+                if (cells.Count == 0 && bi > 0 && type.Span == 0) continue;   // a unit whose cells span it draws all its metres
                 var br = new GameObject("bay" + bi).transform;
                 br.SetParent(ur, false);
                 made += DrawBay(br, run, bi, type, cells, places, infos[bi], PickTableBuild.UnitSeed(u, bi));
@@ -559,6 +699,30 @@ namespace StorageStructures.Display
             if (Plugin.DevCommandsOn) Plugin.Log.LogInfo($"Shown fold shader: {sh.name} from '{ScrollRack.RollShaderFrom}'/{cands[pick].Renderer} (candidate {pick + 1} of {cands.Count}; _Color {(cands[pick].HasColor ? "yes" : "no")}); tint baked per kind.");
         }
 
+        // The ring tray's felt: the built-in cube in one dark, dull cloth material shared by every tray (the folded garments' cloth base with every texture
+        // cleared, baked near black). No game part could be judged as felt without a look in a game. No cloth base: the tray's boxes are plain planks.
+        static Material feltMat;
+        static int FeltBed(Transform parent, List<PartBox> boxes)
+        {
+            if (!clothRead) { try { ReadCloth(); } catch (Exception e) { clothMat = null; Plugin.Log.LogInfo($"Shown contents: felt unavailable ({e.GetType().Name}); planks used."); } }
+            if (!feltMat && clothMat) feltMat = BakedCloth(clothMat, "sstruct_felt", RingBed.FeltR, RingBed.FeltG, RingBed.FeltB);
+            int i = 1000;
+            foreach (var q in boxes)
+            {
+                if (!feltMat || !slabMesh) { var w = q; w.Name = Layout.FallbackRoof; StorageStructures.Models.PlacePart(parent, i++, w); continue; }
+                var go = new GameObject("felt" + i++);
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
+                go.transform.localRotation = Quaternion.Euler(q.Pitch, q.Yaw, 0f);
+                go.transform.localScale = new Vector3(q.Sx, q.Sy, q.Sz);
+                go.AddComponent<MeshFilter>().sharedMesh = slabMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = feltMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return boxes.Count;
+        }
+
         int Fold(Transform cell, ItemLook look, int models, Vector3 box, float yaw, uint seed)
         {
             if (!clothRead)
@@ -742,13 +906,14 @@ namespace StorageStructures.Display
                     if (e.Slot < 0 || e.Slot >= runs.Mounts.Count) continue;
                     var m = runs.Mounts[e.Slot];
                     StorageStructures.Models.PlacePart(mountsRoot, i++, GableMounts.Board(m));
-                    var look = ItemLook.Get(e.Prefab);
+                    if (GableMounts.Cleat(def.Size, m) is PartBox cleat) StorageStructures.Models.PlacePart(mountsRoot, i++, cleat);
+                    var look = ItemLook.GetHung(e.Prefab);
                     if (look == null) continue;
                     var box = GableMounts.ItemBox(m);
                     var at = new GameObject("mount" + e.Slot);
                     at.transform.SetParent(mountsRoot, false);
                     at.transform.localPosition = new Vector3(box.Cx, box.Cy, box.Cz);
-                    made += look.Build(at.transform, new Vector3(box.Sx, box.Sy, box.Sz), m.Yaw, e.Variant, "gable mount");
+                    made += look.BuildHung(at.transform, box.Sx, box.Sy, box.Sz, m.Yaw, e.Variant, "gable mount");
                 }
             }
             if (plan.Hooks.Count > 0)
@@ -819,6 +984,62 @@ namespace StorageStructures.Display
             return DrawBay(br, run, bayInRun, UnitTypes.Get(bay.Type), bay.Cells.ConvertAll(c => (c.Cell, c.Key, c.Prefab, c.Variant, c.Models, c.Stacks, sec)), runs.Places, info, b);
         }
 
+        // A settled pile of a kind's copies in a tray, a drawer or a bin (Settle, pure): each piece where it came to rest, turned and leaning as it lies. Worked
+        // out here, once, when the unit is drawn; plain meshes afterwards (no body, no script). Returns renderers made.
+        static int Pile(Transform cell, ItemLook look, int n, float faceYaw, int variant, string place, StoreUnits.PileRoom r, uint seed)
+        {
+            bool ax = CabinetArrange.RunAlongX(faceYaw);
+            var one = new Vector3(r.Piece, r.Piece, r.Piece);
+            var d = look.Drawn(one, 0f, place);
+            if (look.MostScale(place) < 1f) { r.W = RealSize.Spread(n, d.x, d.z, r.W); r.D = RealSize.Spread(n, d.x, d.z, r.D); }
+            var pile = Settle.Shared(n, d.x, d.y, d.z, ax ? r.W : r.D, ax ? r.D : r.W, r.High, seed);
+            int made = 0;
+            for (int k = 0; k < pile.Count; k++)
+            {
+                var q = pile[k];
+                var at = new GameObject("c" + k);
+                at.transform.SetParent(cell, false);
+                at.transform.localPosition = new Vector3((ax ? r.A : r.C) + q.X, r.Floor + q.Y, (ax ? r.C : r.A) + q.Z);
+                at.transform.localRotation = Quaternion.Euler(0f, q.Yaw, 0f) * Quaternion.Euler(q.LeanX, 0f, q.LeanZ);
+                var inner = new GameObject("i");
+                inner.transform.SetParent(at.transform, false);
+                inner.transform.localPosition = new Vector3(0f, (one.y - d.y) / 2f, 0f);
+                made += look.Build(inner.transform, one, 0f, variant, place);
+            }
+            return made;
+        }
+
+        // The copies of an arrangement that STANDS, each set down on what is under it (Rest.Down, pure): the arrangement says where and how large,
+        // the drawn size of each copy says how high it lies. `surface` = what the lowest ones stand on, from the cell's centre. Returns renderers made.
+        static int SetDown(Transform cell, ItemLook look, List<CopyBox> boxes, float faceYaw, int variant, string place, float surface)
+        {
+            bool ax = CabinetArrange.RunAlongX(faceYaw);
+            var items = new List<RestItem>(boxes.Count); var drawn = new List<Vector3>(boxes.Count);
+            foreach (var q in boxes)
+            {
+                var d = look.Drawn(new Vector3(q.Sx, q.Sy, q.Sz), faceYaw + q.Yaw, place);
+                var t = Rest.Tipped(d.x, d.y, d.z, q.Tilt, ax);
+                drawn.Add(d);
+                items.Add(new RestItem { Cx = q.Cx, Cz = q.Cz, Bottom = q.Cy - q.Sy / 2f, Sx = t.x, Sy = t.y, Sz = t.z });
+            }
+            var y = Rest.Down(items, surface);
+            int made = 0;
+            for (int k = 0; k < boxes.Count; k++)
+            {
+                // "c" stands at the middle of the copy as drawn (tipped about it); the box below it is shifted so the copy's middle is there.
+                var q = boxes[k];
+                var at = new GameObject("c" + k);
+                at.transform.SetParent(cell, false);
+                at.transform.localPosition = new Vector3(q.Cx, y[k] + items[k].Sy / 2f, q.Cz);
+                at.transform.localRotation = ax ? Quaternion.Euler(q.Tilt, 0f, 0f) : Quaternion.Euler(0f, 0f, q.Tilt);
+                var inner = new GameObject("i");
+                inner.transform.SetParent(at.transform, false);
+                inner.transform.localPosition = new Vector3(0f, (q.Sy - drawn[k].y) / 2f, 0f);
+                made += look.Build(inner.transform, new Vector3(q.Sx, q.Sy, q.Sz), faceYaw + q.Yaw, variant, place);
+            }
+            return made;
+        }
+
         // One bay's furniture and cells under `br`: the unit type's parts for bay `bayInRun` of `run` (UnitTypes.BayParts), then every
         // cell's copies in the cell's box (ShelfLayout.CellPlace over `places` for `info`), one centred or 2-8 arranged. Shared by the
         // building's bays (RebuildBay) and, in section mode, by each bay of a placed unit's own run (RebuildUnit), so a unit is drawn by
@@ -830,6 +1051,7 @@ namespace StorageStructures.Display
             furniture.transform.SetParent(br, false);
             var parts = UnitTypes.BayParts(type, run, bayInRun, Layout.StyleOf(def.Size));
             for (int i = 0; i < parts.Count; i++) StorageStructures.Models.PlacePart(furniture.transform, i, parts[i]);
+            if (type.Id == WornUnits.RingTray) for (int lv = 0; lv < run.Levels; lv++) made += FeltBed(furniture.transform, RingBed.FeltParts(run, bayInRun, lv, WornUnits.RingSize));
             int b = seedBay;
             // real-r4 step 4: the model signatures of this bay's boxed cells (SizeCap.LidSample keeps a sample only where it is the only one).
             var boxedSigs = new List<string>();
@@ -838,12 +1060,84 @@ namespace StorageStructures.Display
             {
                 var look = ItemLook.Get(c.Prefab);
                 if (look == null) continue;
-                var p = ShelfLayout.CellPlace(places, info, type.CellsPerLevel, c.Cell, type.CellFillH);
+                var p = ShelfLayout.CellPlaceIn(run, places, info, type, c.Cell);
                 var cell = new GameObject("cell" + c.Cell);
                 cell.transform.SetParent(br, false);
-                cell.transform.localPosition = new Vector3(p.Cx, p.Cy, p.Cz);
-                var box = new Vector3(p.Sx, p.Sy, p.Sz) * 0.9f;
-                int n = Mathf.Clamp(c.Models, 1, 8);
+                // The goods' box is the cell's shrunk to FillBox, standing on the cell's floor (ShelfLayout.RestDrop); an arrangement that uses the
+                // whole cell, or hangs its goods, keeps the cell's centre.
+                bool whole = type.Arrange == CabinetArrange.Scroll || type.Id == CabinetFamilies.BarPile || StoreUnits.IsArrange(type.Arrange) || type.Arrange == SectionArrange.Stand || type.Arrange == WornUnits.AWorn || FamilyShelf.FullCell(type.Arrange);
+                bool stands = type.Upright || (type.Id == CabinetFamilies.ArmourRack && look.Folded);
+                cell.transform.localPosition = new Vector3(p.Cx, p.Cy - ShelfLayout.RestDrop(stands, whole, p.Sy), p.Cz);
+                var box = new Vector3(p.Sx, p.Sy, p.Sz) * ShelfLayout.FillBox;
+                int n = Mathf.Clamp(c.Models, 1, UnitTypes.MostCopies(type, c.Prefab));
+                // A scroll or a map waiting on a plain shelf for the next repack lies there rolled, as in the rack; never as flat sheets.
+                if (sectionsOn && type.Arrange == null && CombinedKinds.IsScroll(c.Sec, c.Prefab))
+                {
+                    uint ps = ScrollRack.Seed(c.Prefab, b, c.Cell);
+                    var rolled = ScrollRack.RollParts(ScrollRack.RollsVaried(c.Stacks, ps), box.x, box.y, box.z, p.Yaw, ps);
+                    for (int i = 0; i < rolled.Count; i++) made += Roll(cell.transform, i, rolled[i]);
+                    continue;
+                }
+                // Worn things at worn size (WornUnits, pure): every copy in a box of its own full size, so it is drawn at scale 1.
+                if (type.Arrange == WornUnits.AWorn)
+                {
+                    var wl = ItemLook.GetWorn(c.Prefab) ?? look; var ws0 = wl.B.size * wl.MostScale(type.Id + " cell");
+                    var worn = WornUnits.Copies(type.Id, n, ws0.x, ws0.y, ws0.z, p.Sx, p.Sy, p.Sz, p.Yaw, ScrollRack.Seed(c.Prefab, b, c.Cell));
+                    int stand = 0;
+                    for (int k = 0; k < worn.Count; k++)
+                    {
+                        var q = worn[k].Box;
+                        if (worn[k].Felt)
+                        {
+                            // A ring in its slit: turned to the room, then leaning with the felt.
+                            var slit = new GameObject("c" + k);
+                            slit.transform.SetParent(cell.transform, false);
+                            slit.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
+                            slit.transform.localRotation = Quaternion.Euler(0f, p.Yaw, 0f) * Quaternion.Euler(q.Tilt, 0f, 0f) * Quaternion.Euler(0f, q.Yaw, 0f);
+                            made += wl.Build(slit.transform, new Vector3(q.Sx, q.Sy, q.Sz), 0f, c.Variant, type.Id + " cell");
+                            continue;
+                        }
+                        if (worn[k].Helm) foreach (var sp in WornUnits.Stand(q, p.Sy, p.Yaw))
+                        {
+                            if (sp.Name == RingBed.Felt) made += FeltBed(cell.transform, new List<PartBox> { sp });
+                            else StorageStructures.Models.PlacePart(cell.transform, stand++, sp);
+                        }
+                        var at = new GameObject("c" + k);
+                        at.transform.SetParent(cell.transform, false);
+                        at.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
+                        made += wl.Build(at.transform, new Vector3(q.Sx, q.Sy, q.Sz), p.Yaw + q.Yaw, c.Variant, type.Id + " cell", worn[k].Hang, worn[k].Face, worn[k].Edge);
+                    }
+                    continue;
+                }
+                // A worn thing on a plain shelf (waiting for the next repack, or no unit holds it): at worn size when the place holds it, else a small
+                // crate with its picture; never shrunk.
+                if (sectionsOn && type.Arrange == null && WornUnits.ClassOf(look.ItemType, c.Sec, c.Prefab) != WornClass.None)
+                {
+                    var wl = ItemLook.GetWorn(c.Prefab) ?? look; var lb = wl.B.size * wl.MostScale(null); var st0 = WornUnits.StoodSize(lb.x, lb.y, lb.z);
+                    bool ax1 = CabinetArrange.RunAlongX(p.Yaw);
+                    if (WornUnits.IsRing(c.Prefab))
+                    {
+                        float rs = WornUnits.RingScale(wl.B.size.x, wl.B.size.y, wl.B.size.z) * 1.0005f; var rb = wl.B.size * rs;
+                        var ring = new GameObject("ring"); ring.transform.SetParent(cell.transform, false); ring.transform.localPosition = new Vector3(0f, (rb.y - box.y) / 2f, 0f);
+                        made += wl.Build(ring.transform, ax1 ? rb : new Vector3(rb.z, rb.y, rb.x), p.Yaw, c.Variant, WornUnits.TrinketBoard + " cell");
+                    }
+                    else if (st0.a <= (ax1 ? box.x : box.z) && st0.c <= (ax1 ? box.z : box.x) && st0.u <= box.y) made += wl.Build(cell.transform, box, p.Yaw, c.Variant, WornUnits.TrinketBoard + " cell");
+                    else
+                    {
+                        var cp = SizeCap.BoxParts(box.x, box.y, box.z, ax1);
+                        for (int i = 0; i < cp.Count; i++) StorageStructures.Models.PlacePart(cell.transform, i, cp[i]);
+                        made += Card(cell.transform, c.Prefab, c.Variant, SizeCap.CardBox(box.x, box.y, box.z, ax1, p.Yaw));
+                    }
+                    continue;
+                }
+                // Gems in a tray, or waiting on a plain shelf: a small heap of them at their own size, as in the jeweller's casket.
+                if (sectionsOn && UnitTypes.CountsUnits(type, c.Prefab) && type.GemsOnly && !StoreUnits.IsArrange(type.Arrange) && WornUnits.ClassOf(look.ItemType, c.Sec, c.Prefab) == WornClass.None)
+                {
+                    uint gs = ScrollRack.Seed(c.Prefab, b, c.Cell); bool axg = CabinetArrange.RunAlongX(p.Yaw);
+                    var tray = new StoreUnits.PileRoom { W = Mathf.Min(0.26f, (axg ? box.x : box.z) * 0.8f), D = Mathf.Min(0.24f, (axg ? box.z : box.x) * 0.6f), Floor = -box.y / 2f, High = box.y, Piece = 0.12f };
+                    made += Pile(cell.transform, look, n, p.Yaw, c.Variant, type.Id + " cell", tray, gs);
+                    continue;
+                }
                 // The scroll rack: a pile of rolls (log parts laid across the run, ends to the room) in the kind's pigeonhole, as many
                 // as its stacks say (ScrollRack.Rolls), and the kind's picture tag above the hole. No item copy.
                 if (type.Arrange == CabinetArrange.Scroll)
@@ -871,13 +1165,14 @@ namespace StorageStructures.Display
                     var ves = FamilyShelf.Vessel(type.Arrange, fb.x, fb.y, fb.z, p.Yaw, seed);
                     for (int i = 0; i < ves.Count; i++) StorageStructures.Models.PlacePart(cell.transform, i, ves[i]);
                     var fam = FamilyShelf.Copies(type.Arrange, n, fb.x, fb.y, fb.z, p.Yaw, seed);
+                    if (!FamilyShelf.Hung(type.Arrange)) { made += SetDown(cell.transform, look, fam, p.Yaw, c.Variant, type.Id + " cell", FamilyShelf.SurfaceOf(type.Arrange, fb.x, fb.y, fb.z, p.Yaw, seed)); continue; }
                     for (int k = 0; k < fam.Count; k++)
                     {
                         var q = fam[k];
                         var at = new GameObject("c" + k);
                         at.transform.SetParent(cell.transform, false);
                         at.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
-                        made += look.Build(at.transform, new Vector3(q.Sx, q.Sy, q.Sz), p.Yaw + q.Yaw, c.Variant, type.Id + " cell", FamilyShelf.Hung(type.Arrange));
+                        made += look.Build(at.transform, new Vector3(q.Sx, q.Sy, q.Sz), p.Yaw + q.Yaw, c.Variant, type.Id + " cell", true);
                     }
                     continue;
                 }
@@ -885,14 +1180,7 @@ namespace StorageStructures.Display
                 if (type.Id == CabinetFamilies.BarPile)
                 {
                     var bars = BarStack.Bars(n, p.Sx, p.Sy, p.Sz, p.Yaw, ScrollRack.Seed(c.Prefab, b, c.Cell));
-                    for (int k = 0; k < bars.Count; k++)
-                    {
-                        var q = bars[k];
-                        var at = new GameObject("c" + k);
-                        at.transform.SetParent(cell.transform, false);
-                        at.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
-                        made += look.Build(at.transform, new Vector3(q.Sx, q.Sy, q.Sz), p.Yaw + q.Yaw, c.Variant, type.Id + " cell");
-                    }
+                    made += SetDown(cell.transform, look, bars, p.Yaw, c.Variant, type.Id + " cell", -p.Sy / 2f + BarStack.BattenH);
                     continue;
                 }
                 // Armour pegs: the pieces hang at the front of the cell from the front pole, broad face to the room. A body garment whose
@@ -971,14 +1259,19 @@ namespace StorageStructures.Display
                     var fb = new Vector3(p.Sx, p.Sy, p.Sz);
                     var ves = StoreUnits.Vessel(type.Id, c.Prefab, fb.x, fb.y, fb.z, p.Yaw, seed);
                     for (int i = 0; i < ves.Count; i++) StorageStructures.Models.PlacePart(cell.transform, i, ves[i]);
+                    if (StoreUnits.PileIn(type.Id, fb.x, fb.y, fb.z, p.Yaw, seed, out var pr, n)) { made += Pile(cell.transform, look, n, p.Yaw, c.Variant, type.Id + " cell", pr, seed); continue; }
                     var sc = StoreUnits.Copies(type.Id, c.Prefab, n, fb.x, fb.y, fb.z, p.Yaw, seed);
                     bool hangs = StoreUnits.Hangs(type.Id, c.Prefab), faces = StoreUnits.Faces(type.Id);
+                    // A trophy on its plaque: as it hangs on a wall, face to the room (the box's long sides are the wall's, whichever way the wall runs).
+                    var hung = faces ? ItemLook.GetHung(c.Prefab) : null;
+                    if (!hangs && !faces && type.Arrange != StoreUnits.ASteps) { made += SetDown(cell.transform, look, sc, p.Yaw, c.Variant, type.Id + " cell", StoreUnits.SurfaceOf(type.Id, c.Prefab, fb.x, fb.y, fb.z, p.Yaw, seed)); continue; }
                     for (int k = 0; k < sc.Count; k++)
                     {
                         var q = sc[k];
                         var at = new GameObject("c" + k);
                         at.transform.SetParent(cell.transform, false);
                         at.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
+                        if (hung != null) { bool axh = CabinetArrange.RunAlongX(p.Yaw); made += hung.BuildHung(at.transform, axh ? q.Sx : q.Sz, q.Sy, axh ? q.Sz : q.Sx, p.Yaw + q.Yaw, c.Variant, type.Id + " cell"); continue; }
                         // A copy tipped a little (a heap settles, a bolt sits askew): about the run's axis.
                         if (q.Tilt != 0f) at.transform.localRotation = CabinetArrange.RunAlongX(p.Yaw) ? Quaternion.Euler(q.Tilt, 0f, 0f) : Quaternion.Euler(0f, 0f, q.Tilt);
                         made += look.Build(at.transform, new Vector3(q.Sx, q.Sy, q.Sz), p.Yaw + q.Yaw, c.Variant, type.Id + " cell", hangs, faces);
@@ -997,14 +1290,7 @@ namespace StorageStructures.Display
                         if (rolled >= 0) { made += rolled; continue; }
                     }
                     var heap = CabinetArrange.Boxes(CabinetArrange.Heap, n, box.x, box.y, box.z, CabinetArrange.RunAlongX(p.Yaw));
-                    for (int k = 0; k < heap.Count; k++)
-                    {
-                        var q = heap[k];
-                        var at = new GameObject("c" + k);
-                        at.transform.SetParent(cell.transform, false);
-                        at.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
-                        made += look.Build(at.transform, new Vector3(q.Sx, q.Sy, q.Sz), p.Yaw + q.Yaw, c.Variant, type.Id + " cell");
-                    }
+                    made += SetDown(cell.transform, look, heap, p.Yaw, c.Variant, type.Id + " cell", -box.y / 2f);
                     continue;
                 }
                 // Section units: the shield and weapon stand. Shields stand on edge SIDE-ON in the foot rail leaning on each other
@@ -1050,6 +1336,7 @@ namespace StorageStructures.Display
                 {
                     // Cabinets r1: the type's arrangement (CabinetArrange, pure): lying along the run, heaped, standing in rows or hung.
                     var subs = CabinetArrange.Boxes(type.Arrange, n, box.x, box.y, box.z, CabinetArrange.RunAlongX(p.Yaw));
+                    if (!type.Hang && type.Upright) { made += SetDown(cell.transform, look, subs, p.Yaw, c.Variant, type.Id + " cell", -box.y / 2f); continue; }
                     for (int k = 0; k < subs.Count; k++)
                     {
                         var q = subs[k];
@@ -1084,6 +1371,18 @@ namespace StorageStructures.Display
                         made += look.Build(smp.transform, new Vector3(sb.Sx, sb.Sy, sb.Sz), p.Yaw, c.Variant, SizeCap.SamplePlace);
                     }
                     if (cards) made += Card(jit.transform, c.Prefab, c.Variant, SizeCap.CardBox(box.x, box.y, box.z, alongX0, p.Yaw));
+                    continue;
+                }
+                // A trophy on a plain shelf (it waits for its board) looks into the room as well; several side by side.
+                if (type.Arrange == null && look.ItemType == "Trophy" && ItemLook.GetHung(c.Prefab) is ItemLook head)
+                {
+                    bool axt = CabinetArrange.RunAlongX(p.Yaw); float wide = (axt ? box.x : box.z) / n;
+                    for (int k = 0; k < n; k++)
+                    {
+                        var at = new GameObject("c" + k); at.transform.SetParent(cell.transform, false); float u = (k + 0.5f - n / 2f) * wide;
+                        at.transform.localPosition = axt ? new Vector3(u, 0f, 0f) : new Vector3(0f, 0f, u);
+                        made += head.BuildHung(at.transform, wide, box.y, axt ? box.z : box.x, p.Yaw, c.Variant, type.Id + " cell", true);
+                    }
                     continue;
                 }
                 if (n == 1) { made += look.Build(cell.transform, box, p.Yaw, c.Variant, type.Id + " cell"); continue; }

@@ -110,6 +110,7 @@ namespace StorageStructures
             var variants = new List<Transform>();
             if (whole && w) foreach (var g in new[] { w.m_worn, w.m_broken, w.m_wet }) if (g && g != w.m_new && g != prefab) variants.Add(g.transform);
             var toRoot = prefab.transform.worldToLocalMatrix;
+            var seen = new List<(MeshFilter mf, string why)>();
             foreach (var mf in from.GetComponentsInChildren<MeshFilter>(true))
             {
                 var mr = mf.GetComponent<MeshRenderer>();
@@ -119,6 +120,17 @@ namespace StorageStructures
                 else if (variants.Exists(v => mf.transform.IsChildOf(v))) why = "worn/broken/wet variant";
                 else if (whole ? (lodAny.Contains(mr) && !lod0.Contains(mr)) : (lod0.Count > 0 && !lod0.Contains(mr))) why = "not in a top LOD level";
                 else if ((whole ? !lod0.Contains(mr) : lod0.Count == 0) && !mf.gameObject.activeSelf) why = "switched off in the part";
+                seen.Add((mf, why));
+            }
+            // What the LOD groups leave, cut to one level by the meshes' own names (Layout.OneLevel). Doors are read whole, as ever.
+            if (!whole)
+            {
+                var left = seen.Where(x => x.why == null).ToList(); var one = Layout.OneLevel(left.Select(x => (x.mf.name, x.mf.transform.parent ? x.mf.transform.parent.name : "")).ToList());
+                for (int i = 0; i < left.Count; i++) if (!one[i]) seen[seen.IndexOf(left[i])] = (left[i].mf, "another level of the same look");
+            }
+            foreach (var (mf, why) in seen)
+            {
+                var mr = mf.GetComponent<MeshRenderer>();
                 Plugin.Log.LogInfo($"Part {key}: mesh '{mf.name}' under '{(mf.transform.parent ? mf.transform.parent.name : "")}' {(why == null ? "kept" : "dropped (" + why + ")")}"
                     + (mf.sharedMesh ? $", mesh bounds {mf.sharedMesh.bounds.size.x:F2} x {mf.sharedMesh.bounds.size.y:F2} x {mf.sharedMesh.bounds.size.z:F2}" : "") + ".");
                 if (why != null) continue;
@@ -156,6 +168,9 @@ namespace StorageStructures
             Plugin.Log.LogInfo($"Part {name}: {s.Meshes.Count} meshes, measured bounds {s.B.size.x:F2} x {s.B.size.y:F2} x {s.B.size.z:F2} m, "
                 + $"snap points {snaps.Count}, rise turn {(s.RiseTurn < 0 ? "unread" : s.RiseTurn.ToString())}"
                 + (s.HasCell ? $", snap cell {s.Cell.size.x:F2} x {s.Cell.size.y:F2} x {s.Cell.size.z:F2} m." : ", no snap cell."));
+            // Dev only, once a part: how far the material may move its points while drawing (Layout.StoneOut rests on a picture, this is the game's own number).
+            if (Plugin.DevCommandsOn && s.Meshes.Count > 0 && s.Meshes[0].Mats != null && s.Meshes[0].Mats.Length > 0 && s.Meshes[0].Mats[0] is Material mt && mt.HasProperty("_RippleDistance"))
+                Plugin.Log.LogInfo($"Part {name}: material '{mt.name}' ripple distance {mt.GetFloat("_RippleDistance"):F3}, frequency {(mt.HasProperty("_RippleFreq") ? mt.GetFloat("_RippleFreq") : 0f):F3}.");
             sources[key] = s;
             return s;
         }

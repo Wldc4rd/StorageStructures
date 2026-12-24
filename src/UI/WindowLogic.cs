@@ -18,17 +18,34 @@ namespace StorageStructures.UI
         void Update()
         {
             PumpReleased();   // 0.8.1: a Restore / Empty waiting for the building to be released goes out with the window closed
+            if (CloseRules.BuildingGone(!ReferenceEquals(open, null), open)) { CloseGone(); return; }
             if (!open || !panel.activeSelf) return;
             var p = Player.m_localPlayer;
             if (!p || !open.IsOwner() || !InventoryGui.instance || GuiAccess.Ours(InventoryGui.instance) != open) { Close(); return; }
             // Jotunn's input block while a text box has focus, so other game keys (map, chat, hotbar) do not fire on typed letters.
             bool typing = Typing;
             if (typing != blocking) { Jotunn.Managers.GUIManager.BlockInput(typing); blocking = typing; }
-            HandleKeys();
+            bool aside = StepAside();
+            if (!aside) HandleKeys();   // the arrow keys and Escape are the box's while one is up
             string q = search.text ?? "";
             if (q != lastQuery) { lastQuery = q; dirty = true; }
+            string told = Reread.Pump(open);   // r2: contents that changed under the open window are read again here, then drawn
+            if (told != null) SetStatus(told);
             if (dirty) Rebuild();
             if (Time.frameCount % 30 == 0) { RefreshAdminButton(); if (panelOn) DrawPanel(); }   // admin status may change (Jotunn re-sends it); button rules follow the contents
+        }
+
+        // Shift-click on a bag stack brings up the game's split box (SeneaL UI's own in its place, open exactly while the game's is). Both hang under the
+        // inventory screen; our window is on Jotunn's front canvas (sorting order 2000) and covered them. While the box is up our window is not drawn and takes
+        // no clicks; it is not closed: the building stays open, and the window is back the frame after the box is gone. SeneaL UI's "Delete the item?" box hangs there too and gets the same.
+        CanvasGroup asideGroup;
+        bool StepAside()
+        {
+            var split = InventoryGui.instance.m_splitDialog; bool up = CompatRules.StepAside(split && split.IsActive, Compat.SeneaL.DeleteBoxUp);
+            if (up && Typing) { search.DeactivateInputField(); amount.DeactivateInputField(); }   // else the game's keys, Escape too, stay shut off behind the box
+            if (!asideGroup) { if (!up) return false; asideGroup = panel.GetComponent<CanvasGroup>(); if (!asideGroup) asideGroup = panel.AddComponent<CanvasGroup>(); }
+            if (asideGroup.blocksRaycasts == up) { asideGroup.alpha = up ? 0f : 1f; asideGroup.blocksRaycasts = !up; asideGroup.interactable = !up; }
+            return up;
         }
 
         void HandleKeys()
@@ -275,7 +292,14 @@ namespace StorageStructures.UI
         {
             var p = Player.m_localPlayer;
             var g = InventoryGui.instance;
-            if (!p || !open || !g || !open.IsOwner()) return;
+            if (p && !open)
+            {
+                string why = CompatRules.KeepMessage(CtrlKeep.NoBuilding);
+                SetStatus(why);
+                p.Message(MessageHud.MessageType.Center, why);
+                return;
+            }
+            if (!p || !g || !open.IsOwner()) return;
             var it = GuiAccess.DragItem(g);
             if (it == null || GuiAccess.DragInventory(g) != p.GetInventory()) { SetStatus("Pick up a stack from your inventory first."); return; }
             int n = Mathf.Max(1, GuiAccess.DragAmount(g));
@@ -283,7 +307,7 @@ namespace StorageStructures.UI
             string name = NameOf(it);
             Transfer.Batch(open, () => stored = Transfer.DepositStack(open, p, it, n));
             if (stored > 0) GuiAccess.ClearDrag(g);
-            SetStatus(stored > 0 ? $"Stored {stored} {name}." : "Cannot store it (equipped, a quest item, or the building is full).");
+            SetStatus(stored > 0 ? $"Stored {stored} {name}." : CompatRules.CannotStore);
         }
 
         void DoUpgrade()
@@ -299,6 +323,17 @@ namespace StorageStructures.UI
         void CloseFromButton()
         {
             if (InventoryGui.instance) InventoryGui.instance.Hide();   // vanilla Hide: SetInUse(false), clears the container
+            if (CloseRules.LetGo(GuiAccess.ScreenUp(InventoryGui.instance))) Close();
+        }
+
+        // The building's object is gone under the open window: nothing is behind the panel any more. The screen is closed too, or the
+        // next Ctrl-click in the bag left on screen would drop the stack; if another mod refuses that, at least the panel goes.
+        void CloseGone()
+        {
+            Plugin.Log.LogInfo("Storage Structures: the building of the open window is no longer there (unloaded or destroyed); the window was closed.");
+            Compat.SeneaL.Release();
+            var g = InventoryGui.instance;
+            if (GuiAccess.ScreenUp(g)) g.Hide();
             Close();
         }
 
@@ -308,6 +343,12 @@ namespace StorageStructures.UI
         bool hinting;
 
         void SetStatus(string s) { lastStatus = s ?? ""; if (status && !hinting) status.text = lastStatus; }
+
+        // r4: a Ctrl-click in the bag, told in our own bottom line too (the centre message can lie behind our window).
+        public static void ClickLine(string kept, bool stored)
+        {
+            if (Showing) inst.SetStatus(CompatRules.LineAfterClick(inst.lastStatus, kept, stored));
+        }
 
         // HoverHint: full button text in the status line while hovered; the last status comes back on exit.
         void ShowHint(string s)

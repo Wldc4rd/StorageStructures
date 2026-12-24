@@ -5,6 +5,7 @@
 // vanilla one rebuilds and refreshes every grid element every frame (InventoryGrid.UpdateGui, LIMITS.md section 4). Ours keeps the
 // vanilla duties (SetInUse while owner, auto-close by distance, drop a drag that came from the container) and shows our window.
 using HarmonyLib;
+using StorageStructures.Logic;
 using UnityEngine;
 
 namespace StorageStructures.UI
@@ -13,6 +14,7 @@ namespace StorageStructures.UI
     {
         public static readonly AccessTools.FieldRef<InventoryGui, Container> Current = AccessTools.FieldRefAccess<InventoryGui, Container>("m_currentContainer");
         public static readonly AccessTools.FieldRef<InventoryGui, ItemDrop.ItemData> DragItem = AccessTools.FieldRefAccess<InventoryGui, ItemDrop.ItemData>("m_dragItem");
+        public static readonly AccessTools.FieldRef<InventoryGui, GameObject> DragGo = AccessTools.FieldRefAccess<InventoryGui, GameObject>("m_dragGo");   // what the game itself tests for "a stack is in hand"
         public static readonly AccessTools.FieldRef<InventoryGui, Inventory> DragInventory = AccessTools.FieldRefAccess<InventoryGui, Inventory>("m_dragInventory");
         public static readonly AccessTools.FieldRef<InventoryGui, int> DragAmount = AccessTools.FieldRefAccess<InventoryGui, int>("m_dragAmount");
         // InventoryGui.Show sets this when the Use key is still down as the container opens (it always is: E opened it). While it is
@@ -22,6 +24,11 @@ namespace StorageStructures.UI
         public static bool UseHeld() => ZInput.GetButton("Use") || ZInput.GetButton("JoyUse");
         static readonly System.Reflection.MethodInfo setupDrag = AccessTools.Method(typeof(InventoryGui), "SetupDragItem");
         static readonly System.Reflection.MethodInfo closeContainer = AccessTools.Method(typeof(InventoryGui), "CloseContainer");
+
+        // Is the inventory screen up? The game's own state: Show sets the animator's "visible" and Hide clears it (InventoryGui 1045,
+        // 1065-1069), Update and UpdateContainer ask it. IsVisible() counts frames since then and still says yes right after a real close.
+        static readonly AccessTools.FieldRef<InventoryGui, Animator> screen = AccessTools.FieldRefAccess<InventoryGui, Animator>("m_animator");
+        public static bool ScreenUp(InventoryGui g) => g && screen(g) && screen(g).GetBool("visible");
 
         public static void ClearDrag(InventoryGui g) => setupDrag.Invoke(g, new object[] { null, null, 1 });
         public static void CloseContainer(InventoryGui g) => closeContainer.Invoke(g, null);
@@ -61,6 +68,8 @@ namespace StorageStructures.UI
     [HarmonyPatch(typeof(InventoryGui), "UpdateContainer")]
     static class UpdateContainerPatch
     {
+        static double farAsked = double.NegativeInfinity;
+
         static bool Prefix(InventoryGui __instance, Player player)
         {
             var c = GuiAccess.Ours(__instance);
@@ -76,11 +85,14 @@ namespace StorageStructures.UI
                 c.SetInUse(true);
                 __instance.m_container.gameObject.SetActive(false);   // the native grid panel stays hidden for our buildings
                 WarehouseWindow.Show(c);
-                if (GuiAccess.Distance(c, player.transform.position) > Settings.WindowDistance.Value)
+                bool tooFar = GuiAccess.Distance(c, player.transform.position) > Settings.WindowDistance.Value;
+                if (!tooFar) farAsked = double.NegativeInfinity;
+                else if (!detached) { WarehouseWindow.Hide(); GuiAccess.CloseContainer(__instance); }
+                else if (CloseRules.AskClose(tooFar, Compat.SeneaL.Now - farAsked))
                 {
-                    WarehouseWindow.Hide();
-                    if (detached) { Compat.SeneaL.Release(); __instance.Hide(); }
-                    else GuiAccess.CloseContainer(__instance);
+                    farAsked = Compat.SeneaL.Now;
+                    __instance.Hide();   // the Hide postfixes let go of building and window, when the screen really closed
+                    if (CloseRules.LetGo(GuiAccess.ScreenUp(__instance))) farAsked = double.NegativeInfinity;
                 }
             }
             else if (detached)
@@ -88,12 +100,14 @@ namespace StorageStructures.UI
                 // Not (yet) the owner: like vanilla, hide the window but keep the building; ownership handed over by RPC_RequestOpen
                 // may arrive a frame after the open response. Closing the screen releases it (Compat/SeneaL.cs HidePatch).
                 WarehouseWindow.Hide();
+                Reread.DropUse(c);   // else this game would skip every load of it, and be stale for good once it is the owner again
             }
             else
             {
                 // Not (or no longer) the owner: vanilla hides the panel and drops a drag that came from the container.
                 __instance.m_container.gameObject.SetActive(false);
                 WarehouseWindow.Hide();
+                Reread.DropUse(c);
                 var di = GuiAccess.DragInventory(__instance);
                 if (di != null && di != player.GetInventory()) GuiAccess.ClearDrag(__instance);
             }
@@ -107,12 +121,16 @@ namespace StorageStructures.UI
     [HarmonyPatch(typeof(InventoryGui), "Update")]
     static class InventoryGuiUpdatePatch
     {
-        static bool Prefix() => !WarehouseWindow.Typing && !WarehouseWindow.SwallowFrame;
+        static bool Prefix()
+        {
+            Compat.CtrlKey.EachFrame();   // r4: here, not in UpdateContainer, because that one is skipped while the player types
+            return !WarehouseWindow.Typing && !WarehouseWindow.SwallowFrame;
+        }
     }
 
     [HarmonyPatch(typeof(InventoryGui), nameof(InventoryGui.Hide))]
     static class HidePatch
     {
-        static void Postfix() => WarehouseWindow.Hide();
+        static void Postfix(InventoryGui __instance) { if (CloseRules.LetGo(GuiAccess.ScreenUp(__instance))) WarehouseWindow.Hide(); }
     }
 }

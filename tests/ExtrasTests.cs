@@ -111,7 +111,7 @@ static class ExtrasTests
                 if (!m.Outside && m.Cy - m.Sy / 2f < lid - 1e-3f) { aboveLid = false; why = $"mount {i} below the top shelf lid"; }
                 if (m.Outside && m.Cy - m.Sy / 2f < Layout.FloorT + st.DoorH + Layout.BeamT - 1e-3f) { aboveLid = false; why = $"outside mount {i} below the lintel"; }
                 if (!m.Outside && (m.Cz - m.Sz / 2f < -hz + Layout.Inset + Layout.WallT - 1e-3f || m.Cz > 0f)) { inWall = false; why = $"inside mount {i} not against the back wall"; }
-                if (m.Outside && (m.Cz - m.Sz / 2f < hz - Layout.Inset - 1e-3f || m.Cz + m.Sz / 2f > hz + Layout.Overhang + 1e-3f)) { inWall = false; why = $"outside mount {i} not within the front overhang"; }
+                if (m.Outside && (m.Cz - m.Sz / 2f < hz - Layout.Inset - 1e-3f || m.Cz + m.Sz / 2f > hz + Layout.Overhang + (Layout.StoneWall(s) ? GableMounts.NoseOut : 0f) + 1e-3f)) { inWall = false; why = $"outside mount {i} not within the front overhang"; }
                 for (int j = 0; j < i; j++)
                 {
                     var o = M[j];

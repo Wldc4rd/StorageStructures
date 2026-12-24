@@ -67,7 +67,7 @@ static class UnitTests
             var outside = ShelfLayout.OutsideRacks(s, w, h, d);
             var runs = ShelfLayout.Runs(s, w, h, d);
             Check(outside.Count == 2 && outside.All(r => r.Outside) && inside.All(r => !r.Outside) && runs.Count == inside.Count + 2, $"RULE outside {s}: two lean-to runs after the inside racks");
-            Check(outside.All(r => Math.Abs(r.X0) >= w / 2f - 1e-3f && Math.Abs(r.X1) >= w / 2f - 1e-3f && Math.Max(Math.Abs(r.X0), Math.Abs(r.X1)) <= w / 2f + ShelfLayout.LeanDepth + 1e-3f && r.Z0 >= -d / 2f + ShelfLayout.LeanEnd - 1e-3f && r.Z1 <= d / 2f - ShelfLayout.LeanEnd + 1e-3f),
+            Check(outside.All(r => Math.Abs(r.X0) >= w / 2f - 1e-3f && Math.Abs(r.X1) >= w / 2f - 1e-3f && Math.Max(Math.Abs(r.X0), Math.Abs(r.X1)) <= w / 2f + ShelfLayout.LeanDepth + Layout.RackBack(s) + 1e-3f && r.Z0 >= -d / 2f + ShelfLayout.LeanEnd - 1e-3f && r.Z1 <= d / 2f - ShelfLayout.LeanEnd + 1e-3f),
                 $"RULE outside {s}: lean-tos lie outside the side walls, at most {ShelfLayout.LeanDepth} m out, {ShelfLayout.LeanEnd} m clear of each corner");
             Check(outside.All(r => (r.FaceX < 0) == (r.X1 <= -w / 2f + 1e-3f)), $"outside {s}: each lean-to faces away from its wall");
             var places = ShelfLayout.Places(runs);

@@ -19,7 +19,7 @@ namespace StorageStructures.Logic
 
     public static class RafterPlan
     {
-        public const float TiePitch = 2.0f, SegW = 0.4f, SegH = 0.4f, SegGap = 0.1f, RoofClear = 0.05f, EndClear = 0.3f;
+        public const float TiePitch = 2.0f, SegW = 0.4f, SegH = 0.4f, SegGap = 0.1f, RoofClear = 0.05f, EndClear = 0.65f;   // EndClear: the bundles end clear of the heads on the gable
         public const int UnitsPerSegment = 100;
 
         // The tie beams' underside: never below the top slot lid, never above the eave minus the beam (so a tie meets the walls at the eave).

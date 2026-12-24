@@ -104,7 +104,7 @@ static class R11Tests
                 {
                     var b = cellBoxes[bi++];
                     var r = grid.Runs[u.Run];
-                    float lim = sz.w / 2f + (r.Outside ? ShelfLayout.LeanDepth : 0f);
+                    float lim = sz.w / 2f + (r.Outside ? ShelfLayout.LeanDepth + Layout.RackBack(sz.s) : 0f);
                     if (Math.Abs(b.Cx) + b.Sx / 2f > lim + 1e-3f || Math.Abs(b.Cz) + b.Sz / 2f > sz.d / 2f + 1e-3f || b.Cy + b.Sy / 2f > SectionGrid.TopOf(r, sz.w, sz.h) + 1e-3f) { inside = false; why = why ?? $"{u.SpecId} at {u.PlaceKey}: {b.Cx:F2},{b.Cy:F2},{b.Cz:F2}"; }
                     // Inside the unit's rectangle along the run and up (a strip board: within the strip).
                     float a = r.AlongZ ? b.Cz : b.Cx, ah = (r.AlongZ ? b.Sz : b.Sx) / 2f;
@@ -146,8 +146,8 @@ static class R11Tests
                 if (t.Arrange == CabinetArrange.Scroll) { cellParts += ScrollRack.RollParts(ScrollRack.RollsVaried(c.Stacks, seed), p.Sx, p.Sy, p.Sz, p.Yaw, seed).Count + 2; continue; }
                 if (FamilyShelf.IsFamily(t.Arrange)) cellParts += FamilyShelf.Vessel(t.Arrange, p.Sx * 0.9f, p.Sy * 0.9f, p.Sz * 0.9f, p.Yaw, seed).Count;
                 if (t.Arrange == SectionArrange.Rolled) { cellParts += SectionPose.Rolls(c.Models); continue; }
-                if (StoreUnits.IsArrange(t.Arrange)) { cellParts += StoreUnits.Vessel(t.Id, c.Prefab, p.Sx, p.Sy, p.Sz, p.Yaw, seed).Count; copies += StoreUnits.Copies(t.Id, c.Prefab, Math.Max(1, Math.Min(8, c.Models)), p.Sx, p.Sy, p.Sz, p.Yaw, seed).Count; continue; }
-                copies += Math.Max(1, Math.Min(8, c.Models));
+                if (StoreUnits.IsArrange(t.Arrange)) { cellParts += StoreUnits.Vessel(t.Id, c.Prefab, p.Sx, p.Sy, p.Sz, p.Yaw, seed).Count; if (UnitTypes.CountsUnits(t, c.Prefab)) { copies += Math.Min(c.Models, t.ByUnits); continue; } copies += StoreUnits.Copies(t.Id, c.Prefab, Math.Max(1, Math.Min(8, c.Models)), p.Sx, p.Sy, p.Sz, p.Yaw, seed).Count; continue; }
+                copies += Math.Max(1, Math.Min(UnitTypes.MostCopies(t, c.Prefab), c.Models));
             }
         }
         return (parts, cellParts, copies);
@@ -179,10 +179,10 @@ static class R11Tests
     static void Glue(Action<bool, string> Check)
     {
         string pres = System.IO.File.ReadAllText(R4Tests.Src("Display/ShelfPresenter.cs")), bind = System.IO.File.ReadAllText(R4Tests.Src("Display/IndexBinding.cs"));
-        Check(pres.Contains("bool sections = SectionMode.On(DisplayConfig.SectionUnits != null && DisplayConfig.SectionUnits.Value, cabinets);") && bind.Contains("\"Section units\", true") && bind.Contains("\"Restructure seconds\", StorageStructures.Logic.RestructureRule.DefaultSeconds"),
-            "glue: [Display] Section units (default on) gates section mode with Cabinets; [Display] Restructure seconds defaults to the rule's 60");
-        Check(pres.Contains("bool repacked = RestructureRule.Due(Time.time, lastRepack, seconds, changedSince, shownSections != null);") && pres.Contains("next = SectionPlanBuild.Guarded(grid, kinds, kindsPlain, mps, CapFor(container, mps), shownSections);") && pres.Contains("else next = RestructureRule.Patch(shownSections, shownSections != null && shownSections.StoreUnitsGuarded ? kindsPlain ?? kinds : kinds, mps, CapFor(container, mps));"),
-            "glue: a repack over the previous plan only when due, else the patch (deposits to generic shelving)");
+        Check(pres.Contains("bool sections = SectionMode.On(DisplayConfig.SectionUnits != null && DisplayConfig.SectionUnits.Value, cabinets);") && bind.Contains("\"Section units\", true"),
+            "glue: [Display] Section units (default on) gates section mode with Cabinets");
+        Check(pres.Contains("bool repacked = next == null || clock.Sort(WorldTime, ResortMinutes, idx.Revision, next);") && pres.Contains("next = SectionPlanBuild.Guarded(grid, kindsWorn, kinds, kindsPlain, mps, CapFor(container, mps), shownSections);") && pres.Contains("SectionPlan next = shownSections == null || sortNow ? null : RestructureRule.Patch(shownSections,"),
+            "glue: a repack over the previous plan only for the first plan, a flip of a setting or the re-sort timer, else the patch (deposits wait)");
         Check(pres.Contains("var (draw, clear) = SectionPlan.ChangedUnits(shownSections, next);") && pres.Contains("foreach (var k in clear) if (unitRoots.TryGetValue(k, out var r)) { Destroy(r.gameObject); unitRoots.Remove(k); }") && pres.Contains("foreach (var k in draw) if (byKey.TryGetValue(k, out var u)) made += RebuildUnit(u);"),
             "glue: only the units whose place or contents moved are rebuilt; the places that lost their unit are emptied");
         Check(pres.Contains("if (Plugin.DevCommandsOn && shownSections != null && (moved > 0 || next.Fresh)) Plugin.Log.LogInfo(RestructureRule.Line(moved, pms, next.Fresh));"), "glue: 'Shown restructure:' line behind the dev switch, on a repack that moved a unit");
@@ -196,10 +196,6 @@ static class R11Tests
     // Step 4: deposits to generic shelving, periodic restructuring.
     static void Restructure(Action<bool, string> Check)
     {
-        // Due: the first plan always; never without a change; 0 = every change; else after the interval.
-        Check(RestructureRule.Due(0f, float.NegativeInfinity, 60, false, false) && !RestructureRule.Due(100f, 50f, 60, false, true) && RestructureRule.Due(100f, 50f, 0, true, true) && !RestructureRule.Due(100f, 50f, 60, true, true) && RestructureRule.Due(110f, 50f, 60, true, true) && !RestructureRule.Due(110f, 50f, 0, false, true),
-            "RULE restructure due: first plan always; nothing changed = never; 0 s = on every change; else only when the interval has passed since the last repack");
-        Check(RestructureRule.DefaultSeconds == 60, "RULE restructure: default 60 s");
         var wh = UnitTests.Sizes[2];
         var mix = new List<ItemFacts>();
         for (int i = 0; i < 6; i++) mix.Add(F("Sword" + i, "OneHandedWeapon", 1, 1));
@@ -568,7 +564,7 @@ static class R11Tests
         }
         return h;
     }
-    public const long R10FurnitureDigest = 5654634643643857825L;   // taken on round 10's geometry (6ff498a, before per-run fields)
+    public const long R10FurnitureDigest = 2532769919692156657L;   // round 10's geometry, the racks of the two sizes with stone moved off it (round 16; before: 5654634643643857825)
 
     static void FurniturePin(Action<bool, string> Check)
     {
@@ -597,7 +593,7 @@ static class R11Tests
             {
                 var r = runs[sec.RunIndex];
                 float x0 = sec.Cx - sec.Sx / 2f, x1 = sec.Cx + sec.Sx / 2f, z0 = sec.Cz - sec.Sz / 2f, z1 = sec.Cz + sec.Sz / 2f, y1 = sec.Cy + sec.Sy / 2f;
-                float lim = w / 2f + (sec.Outside ? ShelfLayout.LeanDepth : 0f);
+                float lim = w / 2f + (sec.Outside ? ShelfLayout.LeanDepth + Layout.RackBack(s) : 0f);
                 if (x0 < -lim - 1e-3f || x1 > lim + 1e-3f || Math.Abs(z0) > d / 2f + 1e-3f || Math.Abs(z1) > d / 2f + 1e-3f || y1 > SectionGrid.TopOf(r, w, h) + 1e-3f) { inside = false; why = why ?? $"{s} section {sec.Index} outside"; }
                 if (x0 < r.X0 - 1e-3f || x1 > r.X1 + 1e-3f || z0 < r.Z0 - 1e-3f || z1 > r.Z1 + 1e-3f || sec.Cy - sec.Sy / 2f < r.BaseY - 1e-3f) { inRun = false; why = why ?? $"{s} section {sec.Index} outside its run"; }
                 if (Math.Abs(r.AlongZ ? sec.Sx : sec.Sz) - r.Depth > 1e-4f) depth = false;

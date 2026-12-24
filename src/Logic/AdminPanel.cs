@@ -76,6 +76,11 @@ namespace StorageStructures.Logic
         public static bool SendDue(float now, float releasedAt) => now - releasedAt >= ReleaseDelaySeconds;
         public static bool AnswerStillAwaited(float now, float sentAt) => now - sentAt <= AnswerWaitSeconds;
 
+        // r3: another mod refused the close, so the building is still in use and the server would refuse: nothing is sent, and
+        // the panel (still on screen) says why. Null = the screen closed: send.
+        public const string NotSent = "Not sent: the inventory screen is still open, so the building is still in use. Close it first.";
+        public static string WhyNotSent(bool screenStillUp) => CloseRules.LetGo(screenStillUp) ? null : NotSent;
+
         public const string ClosedToAsk = "Building closed. Asking the server…";
 
         // ---- the list request and its answer, on the existing sstruct_backups RPC pair ----

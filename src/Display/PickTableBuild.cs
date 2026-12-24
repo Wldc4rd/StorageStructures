@@ -40,10 +40,10 @@ namespace StorageStructures.Display
                     totals.TryGetValue(c.Key, out var tt);
                     if (type.Arrange == null && boxed != null && c.Prefab != null && boxed.Contains(c.Prefab))
                     {
-                        float bx = p.Sx * 0.9f, by = p.Sy * 0.9f, bz = p.Sz * 0.9f;   // the box the presenter draws in
+                        float bx = p.Sx * ShelfLayout.FillBox, by = p.Sy * ShelfLayout.FillBox, bz = p.Sz * ShelfLayout.FillBox;   // the box the presenter draws in
                         bool ax = CabinetArrange.RunAlongX(p.Yaw);
                         var lb = SizeCap.LabelBox(bx, by, bz, ax, SizeCap.Jitter(c.Prefab, bu.Bay, c.Cell, bx, by, bz, ax, irregular));
-                        t.Add(new PickBox { Cx = p.Cx + lb.Cx, Cy = p.Cy + lb.Cy, Cz = p.Cz + lb.Cz, Sx = lb.Sx, Sy = lb.Sy, Sz = lb.Sz, Key = c.Key, Prefab = c.Prefab, Token = tt.token, Total = tt.total });
+                        t.Add(new PickBox { Cx = p.Cx + lb.Cx, Cy = p.Cy - ShelfLayout.RestDrop(true, false, p.Sy) + lb.Cy, Cz = p.Cz + lb.Cz, Sx = lb.Sx, Sy = lb.Sy, Sz = lb.Sz, Key = c.Key, Prefab = c.Prefab, Token = tt.token, Total = tt.total });
                         continue;
                     }
                     t.Add(new PickBox { Cx = p.Cx, Cy = p.Cy, Cz = p.Cz, Sx = p.Sx, Sy = p.Sy, Sz = p.Sz, Key = c.Key, Prefab = c.Prefab, Token = tt.token, Total = tt.total });
@@ -82,19 +82,22 @@ namespace StorageStructures.Display
                 int perBay = run.Levels * type.CellsPerLevel;
                 for (int bi = 0; bi < infos.Count; bi++)
                     foreach (var part in UnitTypes.BayParts(type, run, bi, st))
-                        if (part.Fit == Fit.Post) t.Blocks.Add(new PickBox { Cx = part.Cx, Cy = part.Cy, Cz = part.Cz, Sx = part.Sx, Sy = part.Sy, Sz = part.Sz, Prefab = part.Name });
+                    {
+                        bool closed = Closed(part, run); float thin = closed ? 0.004f : 0f;   // a hair thinner than drawn, so a lip in the plane of its own goods never comes first
+                        if (part.Fit == Fit.Post || closed) t.Blocks.Add(new PickBox { Cx = part.Cx, Cy = part.Cy, Cz = part.Cz, Sx = part.Sx - thin, Sy = part.Sy, Sz = part.Sz - thin, Prefab = part.Name });
+                    }
                 foreach (var c in u.Cells)
                 {
                     int bay = c.Cell / Math.Max(1, perBay), inBay = c.Cell % Math.Max(1, perBay);
                     if (bay >= infos.Count) continue;
-                    var p = ShelfLayout.CellPlace(places, infos[bay], type.CellsPerLevel, inBay, type.CellFillH);
+                    var p = ShelfLayout.CellPlaceIn(run, places, infos[bay], type, inBay);
                     totals.TryGetValue(c.Key, out var tt);
                     if (type.Arrange == null && boxed != null && c.Prefab != null && boxed.Contains(c.Prefab))
                     {
-                        float bx = p.Sx * 0.9f, by = p.Sy * 0.9f, bz = p.Sz * 0.9f;
+                        float bx = p.Sx * ShelfLayout.FillBox, by = p.Sy * ShelfLayout.FillBox, bz = p.Sz * ShelfLayout.FillBox;
                         bool ax = CabinetArrange.RunAlongX(p.Yaw);
                         var lb = SizeCap.LabelBox(bx, by, bz, ax, SizeCap.Jitter(c.Prefab, UnitSeed(u, bay), inBay, bx, by, bz, ax, irregular));
-                        t.Add(new PickBox { Cx = p.Cx + lb.Cx, Cy = p.Cy + lb.Cy, Cz = p.Cz + lb.Cz, Sx = lb.Sx, Sy = lb.Sy, Sz = lb.Sz, Key = c.Key, Prefab = c.Prefab, Token = tt.token, Total = tt.total });
+                        t.Add(new PickBox { Cx = p.Cx + lb.Cx, Cy = p.Cy - ShelfLayout.RestDrop(true, false, p.Sy) + lb.Cy, Cz = p.Cz + lb.Cz, Sx = lb.Sx, Sy = lb.Sy, Sz = lb.Sz, Key = c.Key, Prefab = c.Prefab, Token = tt.token, Total = tt.total });
                         continue;
                     }
                     t.Add(new PickBox { Cx = p.Cx, Cy = p.Cy, Cz = p.Cz, Sx = p.Sx, Sy = p.Sy, Sz = p.Sz, Key = c.Key, Prefab = c.Prefab, Token = tt.token, Total = tt.total });
@@ -112,6 +115,10 @@ namespace StorageStructures.Display
             t.Revision = idx?.Revision ?? 0;
             return t;
         }
+
+        // An upright board that closes a unit toward the aisle or the wall (a chest of drawers' front, a back board): what is behind it is not named. A
+        // unit's own goods start at the same front plane as a low lip, so the lip never hides them.
+        public static bool Closed(PartBox b, Rack r) => b.Fit == Fit.Panel && b.Sy >= 0.2f && (r.AlongZ ? b.Sz : b.Sx) >= 0.4f && (r.AlongZ ? b.Sx : b.Sz) <= 0.1f;
 
         // The seed salt for a unit's bay: its place on the grid (run, column, row and the bay within it), stable across repacks that keep it.
         public static int UnitSeed(PlacedUnit u, int bayInUnit) => (u.Run * 101 + u.Col + bayInUnit) * 7 + u.Row * 1000 + (u.Strip ? 500 : 0);

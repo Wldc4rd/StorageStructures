@@ -26,6 +26,13 @@ namespace StorageStructures.UI
         public static bool Typing => inst && inst.isActiveAndEnabled && inst.panel && inst.panel.activeSelf
                                      && ((inst.search && inst.search.isFocused) || (inst.amount && inst.amount.isFocused));
 
+        // Our panel is on screen. `open` is not asked on purpose: when the building's object is destroyed under an open window (Unity
+        // then calls it null) Update returns early and the panel stays up; the player still sees a building window.
+        public static bool Showing => inst && inst.panel && inst.panel.activeInHierarchy;
+
+        // Our panel is on screen for this building.
+        public static bool Serves(Container c) => c && Showing && inst.open == c;
+
         Container open;
         Inventory watched;
         GameObject panel;
@@ -91,6 +98,7 @@ namespace StorageStructures.UI
             hinting = false;
             if (watched != null) watched.m_onChanged -= MarkDirty;
             watched = null;
+            Reread.Closed(open);
             open = null;
             if (search) search.DeactivateInputField();
             if (amount) amount.DeactivateInputField();

@@ -12,6 +12,7 @@ namespace StorageStructures.Display
         public string Key;              // ItemFacts.ModelKey: the drop-prefab name, or "?token" without one
         public string Prefab;           // null when there is no drop prefab (shown as a sign only)
         public string Token;
+        public string Type;             // the game's item type of the kind (ItemFacts.Type)
         public int Stacks;              // how many stacks share this model
         public long Total;              // items across those stacks
         public int TopQuality = 1;      // the highest quality present (a fish's size, a weapon's level)
@@ -66,7 +67,7 @@ namespace StorageStructures.Display
                 {
                     // A model's section is classified once per table version; facts that decide it are the prefab's, not the stack's.
                     if (!classified.TryGetValue(key, out var s)) classified[key] = s = table.Classify(f);
-                    m = (new ModelEntry { Key = key, Prefab = string.IsNullOrEmpty(f.Prefab) ? null : f.Prefab, Token = f.Token, HasModel = f.HasModel }, s);
+                    m = (new ModelEntry { Key = key, Prefab = string.IsNullOrEmpty(f.Prefab) ? null : f.Prefab, Token = f.Token, Type = f.Type, HasModel = f.HasModel }, s);
                     models[key] = m;
                 }
                 var e = m.entry;
@@ -96,6 +97,27 @@ namespace StorageStructures.Display
             Stacks = stackCount;
             Models = models.Count;
             Revision++;
+        }
+
+        // The same stock less a part of each kind (stacks, units), as an index of its own with this one's revision; kinds with nothing left are out.
+        public DisplayIndex Less(Func<ModelEntry, (int stacks, long units)> part)
+        {
+            var o = new DisplayIndex(table) { Revision = Revision };
+            foreach (var se in Sections)
+            {
+                var n = new SectionEntry { Section = se.Section };
+                foreach (var m in se.Models)
+                {
+                    var (st, un) = part(m); int stacks = m.Stacks - st; long units = m.Total - un;
+                    if (stacks <= 0 || units <= 0) continue;
+                    var e = st == 0 && un == 0 ? m : new ModelEntry { Key = m.Key, Prefab = m.Prefab, Token = m.Token, Type = m.Type, HasModel = m.HasModel, TopQuality = m.TopQuality, ShownVariant = m.ShownVariant, Stacks = stacks, Total = units, FullnessSum = m.Fullness * stacks };
+                    n.Models.Add(e); n.Stacks += stacks; n.Total += units;
+                }
+                if (n.Models.Count == 0) continue;
+                n.Models.Sort((a, b) => b.Total != a.Total ? b.Total.CompareTo(a.Total) : string.CompareOrdinal(a.Key, b.Key));
+                o.Sections.Add(n); o.bySection[se.Section.Id] = n; o.Stacks += n.Stacks; o.Models += n.Models.Count;
+            }
+            return o;
         }
 
         public SectionEntry Get(string sectionId) => bySection.TryGetValue(sectionId, out var se) ? se : null;

@@ -113,7 +113,8 @@ namespace StorageStructures.Display
         public static ConfigEntry<bool> WeaponsStood;   // weapon racks: long weapons stand leaning in the corner, blades and bows hang from the board, shields lean on edge
         public static ConfigEntry<bool> SectionUnits;   // section units: the racks divided into 1 m x 1 m sections, modular units of whole sections packed from the stock, the rest generic shelves
         public static ConfigEntry<bool> StoreUnits;      // round 12: section units for the other mod's stores (ember cabinet, apothecary, cooper's row ...)
-        public static ConfigEntry<int> RestructureSeconds; // section units: the units are re-packed at most this often; a deposit shows on a generic shelf at once (0 = every change)
+        public static ConfigEntry<StorageStructures.Logic.UnsortedMode> Unsorted;   // server-synced: where goods that came in since the last re-sort are shown
+        public static ConfigEntry<int> ResortMinutes;   // server-synced: the section units are re-sorted at most once in so many minutes of world time (0 = never)
         public static ConfigEntry<bool> IrregularCrates; // the small crates sit a little off centre and a little turned (seeded, the same on every client)
         public static ConfigEntry<bool> Lights;         // real-r1 step 4: a few warm lanterns inside (client-side lights; no fuel, nothing networked)
         public static ConfigEntry<float> Distance;
@@ -200,9 +201,12 @@ namespace StorageStructures.Display
                 "Divide each rack face into 1 m x 1 m sections and furnish them with modular storage units of whole sections (a dresser two wide for garments, a metal rack two tall for bars, a shield and weapon stand on the floor, scroll racks, tub stacks, a larder and meat rail, timber cribs and ore bins), as many as the stock needs; what is left is generic shelving. Off = one unit type per full-height bay, as 0.9.14. Your own game only; needs Cabinets on.");
             StoreUnits = config.Bind("Display", "Store units", true,
                 "With Section units on: furnish the sections with a unit for each kind of store (an ember cabinet of cubbies, apothecary shelves of jars and crocks, a cooper's row of barrels, an ossuary bin, a coal and stone bunker, smith's drawers, a cloth rack, a brewer's cabinet, a pantry dresser, fletcher's barrels, bolt and bomb crates, a trophy board, a treasure coffer, a jeweller's casket, an armour cabinet, a metal pallet, a tool wall) instead of plain shelves for those goods. Off = as 0.9.15. Your own game only.");
-            RestructureSeconds = config.Bind("Display", "Restructure seconds", StorageStructures.Logic.RestructureRule.DefaultSeconds, new ConfigDescription(
-                "How often at most the section units are re-arranged to fit the stock (units added, removed or moved). Between times a newly deposited kind, or goods past their unit's room, show at once on a generic shelf. 0 = re-arrange on every change. Your own game only; needs Section units on.",
-                new AcceptableValueRange<int>(0, 3600)));
+            ResortMinutes = config.Bind("Display", "Re-sort minutes", StorageStructures.Logic.ResortClock.DefaultMinutes, new ConfigDescription(
+                "How often at most the units inside a storage building are re-arranged so that goods of a kind stand together, in minutes. It happens only when something new is waiting for its place or the units have become scattered. Until then new goods wait where 'Unsorted goods' says and nothing else moves. 0 = never while you are near: new goods stay on the plain shelves. Decided by the server for everyone; only how things are shown, never what is stored.",
+                new AcceptableValueRange<int>(0, StorageStructures.Logic.ResortClock.MaxMinutes), synced));
+            Unsorted = config.Bind("Display", "Unsorted goods", StorageStructures.Logic.UnsortedMode.Shelves, new ConfigDescription(
+                "Where goods that came in since the last re-sort are shown until the next one. Shelves: on the plain shelves. Table: lying on a table on the open floor, as they fell. FloorPile: in a heap on the floor. OpenCrate: heaped in a big open crate. A sign counts what does not fit; a thing too big to lie there waits on the shelves. With 'Re-sort minutes' at 0 unsorted goods always stay on the plain shelves. Decided by the server for everyone; only how things are shown: an item is stored, listed and can be taken out the moment it is deposited.",
+                null, synced));
             IrregularCrates = config.Bind("Display", "Irregular crates", true,
                 "Set the small crates a little off centre and a little turned on their shelf places, so a store room does not look like a grid (the same on every player's game; nothing moves on a redraw). Off = centred and square, as 0.9.9. Your own game only; needs Size cap on.");
             Lights = config.Bind("Display", "Interior lights", true,

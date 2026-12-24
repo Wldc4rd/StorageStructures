@@ -144,10 +144,10 @@ static class R12Tests
     {
         var ids = StoreUnits.Specs.Select(x => x.Id).ToList();
         var old = SectionCatalogue.Round11.Select(x => x.Id).Concat(UnitTypes.All.Select(t => t.Id)).Concat(UnitTypes.SectionOnly.Select(t => t.Id)).ToList();
-        Check(ids.Count == 18 && ids.Distinct().Count() == 18 && !ids.Intersect(old).Any() && StoreUnits.Types.Select(t => t.Id).OrderBy(x => x).SequenceEqual(ids.OrderBy(x => x)),
-            $"RULE store units: 18 new units ({string.Join(" ", ids)}), ids new, a type for each spec");
-        Check(SectionCatalogue.All.Length == SectionCatalogue.Round11.Length + 18 && SectionCatalogue.Round11.Length == 17 && SectionCatalogue.All.Take(17).SequenceEqual(SectionCatalogue.Round11),
-            "RULE store units: the catalogue is round 11's seventeen, unchanged and first, then the eighteen");
+        Check(ids.Count == 19 && ids.Distinct().Count() == 19 && !ids.Intersect(old).Any() && StoreUnits.Types.Select(t => t.Id).OrderBy(x => x).SequenceEqual(ids.OrderBy(x => x)),
+            $"RULE store units: 19 units ({string.Join(" ", ids)}), ids new, a type for each spec");
+        Check(SectionCatalogue.All.Length == SectionCatalogue.Round11.Length + 19 + WornUnits.Specs.Length && SectionCatalogue.Round11.Length == 17 && SectionCatalogue.All.Take(17).SequenceEqual(SectionCatalogue.Round11),
+            "RULE store units: the catalogue is round 11's seventeen, unchanged and first, then the nineteen, then the worn units");
         Check(StoreUnits.Types.All(t => !UnitTypes.All.Contains(t) && UnitTypes.Get(t.Id) == t && UnitTypes.IsCabinet(t.Id) && StoreUnits.IsArrange(t.Arrange)),
             "RULE store units: found by id, cabinets, never in the bay planner's catalogue (the switch off is round 10's plan), each with its own arrangement");
         UnitSpec G(string id) => SectionCatalogue.Get(id);
@@ -291,9 +291,9 @@ static class R12Tests
             && R("armour", "HelmetBronze", cab: CabinetFamilies.ArmourRack) == StoreUnits.ArmourCab && R("armour", "ArmorBronzeChest", cab: CabinetFamilies.ArmourRack) == null,
             "RULE routing within a section: cloth -> cloth rack (hides stay), bolts -> bolt crate and arrows -> barrels, coins -> coffer and gems -> casket, smith's parts -> drawers, bulk bars -> pallet, helmets -> armour cabinet (garments stay on the dresser)");
         Check(R("modded", "VC_TrollBone") == StoreUnits.Ossuary && R("materials", "PT_FrostCore") == StoreUnits.Ember && R("modded", "FairySilk_RtD") == StoreUnits.ClothRack && R("modded", "FittingsIron_DO") == StoreUnits.Smith
-            && R("other", "WoodResined_DO") == StoreUnits.Cooper && R("modded", "FaeTrophyWolf_RtD") == StoreUnits.TrophyBoard && R("modded", "PT_HallRoom_BossRoom_Swamp") == null && R("modded", "Item_GoldBar_RtD") == CabinetFamilies.BarPile
-            && R("modded", "MeadowsToken_RtD") == null && R("modded", "Upgrader1Armor") == null,
-            "RULE routing of other mods' kinds by name in the catch-all sections (bone, core, silk, fittings, resin, trophy); a modded bar no list names takes the bar pile; tokens, hall rooms, upgraders stay as they were");
+            && R("other", "PineResin_X") == StoreUnits.Cooper && R("other", "WoodResined_DO") == CabinetFamilies.TimberCrib && R("modded", "FaeTrophyWolf_RtD") == StoreUnits.TrophyBoard && R("modded", "PT_HallRoom_BossRoom_Swamp") == null && R("modded", "Item_GoldBar_RtD") == CabinetFamilies.BarPile
+            && R("modded", "MeadowsToken_RtD") == StoreUnits.IdolCab && R("modded", "Upgrader1Armor") == StoreUnits.IdolCab && R("materials", "PT_MirrorTotem") == StoreUnits.IdolCab && R("materials", "TotemPoleMap") == null,
+            "RULE routing of other mods' kinds by name in the catch-all sections (bone, core, silk, fittings, resin, trophy); a modded bar no list names takes the bar pile; hall rooms stay as they were; idols, totems and tokens take the idol cabinet");
         Check(R("stone", "Coal", "Ember Cabinet") == StoreUnits.Ember && R("modded", "Anything", "Coopers Row") == StoreUnits.Cooper && R("modded", "X", "Smiths Drawers") == StoreUnits.Smith && R("x", "X", "Jewellers Casket") == StoreUnits.Casket,
             "RULE routing: the other mod's store, when its lists name the kind, decides first (config titles without apostrophes)");
         Check(R("modded", "PT_BombTar") == null && R("modded", "Map_BoneIsland") == null && R("materials", "Item_CoreBar") == CabinetFamilies.BarPile && R("modded", "PT_HallRoom_Ossuary_Bone") == null,
@@ -309,7 +309,7 @@ static class R12Tests
     {
         string R(string sec, string pre, string cab = null, int stacks = 1) => StoreUnits.Route(sec, pre, null, cab, stacks);
         Check(R("metal", "Item_ZincBar_RtD") == CabinetFamilies.BarPile && R("metal", "PT_AlloyWarSteel", null, 12) == StoreUnits.Pallet && R("meat", "VC_TrollMeat") == CabinetFamilies.Larder && R("ore", "Item_ZincOre_RtD") == CabinetFamilies.OreBin
-            && R("wood", "CinderWood_RtD") == CabinetFamilies.TimberCrib && R("onehanded", "SwampSword_RtD") == null && R("modded", "MeadowsToken_RtD") == null && R("materials", "Mat001") == null,
+            && R("wood", "CinderWood_RtD") == CabinetFamilies.TimberCrib && R("onehanded", "SwampSword_RtD") == null && R("materials", "Mat001") == null,
             "RULE other mods' kinds no list names: our section's unit (bars to the bar pile or the pallet, meat to the larder, ore to the bin, wood to the crib); weapons keep the stand's own route; nameless catch-all kinds stay generic");
         // The two stocks with the lists installed: every Loose bar has a unit.
         var o = Count(R7Tests.Loose(), Lists(), true);
