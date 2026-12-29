@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.24
+Update the server and every player together. Buildings from 0.9.23 load as they are; nothing about how items are stored has changed.
+
+- **With SeneaL UI: no more stutter at a full building.** Its chest preview (the grid of item pictures under the hover text) is no longer drawn for the storage buildings. With a full warehouse the game stuttered while you looked at the building or had its window open. The hover text stays, and all other chests keep their preview.
+- New setting `[Compatibility] SeneaL UI chest preview on storage buildings` (off; each player's own): on brings the preview back, for those with a small building.
+- Known limits: after changing the setting, look away from the building and back. The fix is made for SeneaL UI 1.2.10; with a version that differs there, the log has one warning and the preview is drawn as before.
+
 ## 0.9.23
 Update the server and every player together. Buildings from 0.9.4 load as they are; nothing about how items are stored has changed.
 

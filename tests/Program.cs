@@ -160,6 +160,7 @@ static class Program
         R16Tests.Run(Check);           // round 16: clear of uneven stone, casket lid, small valuables, ember cubbies, hoods, the table
         R17Tests.Run(Check);           // round 17: sizes per sort of trinket, the table by the shelves' size rule, one gem brings the table, ember cubbies
         R18Tests.Run(Check);           // round 18: served dishes 20 cm at most by every way a thing is drawn, the late Ctrl, the delete box
+        R19Tests.Run(Check);           // round 19: SeneaL UI's chest preview skips our buildings
         LabelTests.Run(Check);         // real-r3 step 1: the stuck crosshair label (eye inside a box, behind the view, empty when nothing)
         RealTests3.Run(Check);         // real-r2 step 4: bunch kinds' bulk in produce crates; off = round 1; never worse; label
         System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");

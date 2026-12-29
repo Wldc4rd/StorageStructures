@@ -60,7 +60,7 @@ namespace StorageStructures.Logic
         public const string CfgToughness = "Toughness", CfgToughHealth = "{0} health", CfgToughSpill = "While it holds items";
         public const string CfgUpgrades = "Upgrades", CfgUpgradeCost = "Tier {0} cost", CfgUpgradeStation = "Tier {0} station";
         public const string CfgWindow = "Window", CfgWindowDistance = "Close distance";
-        public const string CfgCompat = "Compatibility", CfgCompatSeneaL = "Hide SeneaL UI chest panel";
+        public const string CfgCompat = "Compatibility", CfgCompatSeneaL = "Hide SeneaL UI chest panel", CfgCompatPreview = "SeneaL UI chest preview on storage buildings";
         public const string CfgDisplay = "Display", CfgDisplayShow = "Show contents", CfgDisplayDistance = "Contents distance", CfgDisplaySections = "Display sections";
         public const string CfgBackups = "Backups", CfgBackupsOn = "Enabled", CfgBackupsFolder = "Folder", CfgBackupsKeep = "Copies per building", CfgBackupsInterval = "Seconds between copies",
             CfgBackupsDropGuard = "Drop guard", CfgBackupsHeld = "Held copies per building";   // safe-r1 B

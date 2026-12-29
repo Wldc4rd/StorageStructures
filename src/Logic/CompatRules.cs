@@ -8,6 +8,35 @@ namespace StorageStructures.Logic
         public static bool Detach(bool granted, bool ours, bool hasPlayer, bool uiLoaded, bool setting)
             => granted && ours && hasPlayer && uiLoaded && setting;
 
+        // Round 19: SeneaL UI's chest preview skips our buildings (Compat/SeneaLPreview.cs). Only ours, only while the hook is in place and
+        // healthy, and not when the player asked for the preview. Everything else: SeneaL UI's own answer.
+        public static bool SkipPreview(PreviewHook hook, bool ours, bool settingOn) => hook == PreviewHook.Bound && ours && !settingOn;
+
+        // No SeneaL UI: nothing is done and nothing is said. SeneaL UI with another method than the one read: a failure (one warning).
+        public static PreviewHook HookFor(bool uiLoaded, bool targetFound)
+            => !uiLoaded ? PreviewHook.Absent : targetFound ? PreviewHook.Bound : PreviewHook.Failed;
+
+        // The method we stand in front of, by name AND shape: static bool Previewable(Container). Types are compared by name, so tests/ can
+        // ask the same question of a DLL that is only read. Null: `why` says what is not there.
+        public const string PreviewType = "SeneaLUI.Hud.HoverView", PreviewMethod = "Previewable";
+        public static System.Reflection.MethodInfo PreviewTarget(System.Type hoverView, out string why)
+        {
+            why = null;
+            if (hoverView == null) { why = "type " + PreviewType + " not found"; return null; }
+            foreach (var m in hoverView.GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+            {
+                if (m.Name != PreviewMethod || m.ReturnType.FullName != "System.Boolean") continue;
+                var p = m.GetParameters();
+                if (p.Length == 1 && p[0].ParameterType.FullName == "Container") return m;
+            }
+            why = "static bool " + PreviewMethod + "(Container) not found in " + PreviewType;
+            return null;
+        }
+
+        public static string PreviewWarning(string why)
+            => "SeneaL UI: its chest preview could not be told to skip our storage buildings (" + why + "). It is shown as SeneaL UI does; with a large building "
+               + "the game may stutter while you look at it. SeneaL UI's own setting ChestPreview = false avoids that. Nothing else is affected.";
+
         // a Move-modifier click (Ctrl+click) on the player's grid. The game moves the stack into the container in its slot, or
         // DROPS IT ON THE GROUND when that slot is empty (InventoryGui.OnSelectedItem). Ruling: with a building of ours open the click
         // deposits or does nothing, never the ground drop. So it is OURS (never Vanilla) while a detached building is held, while our
@@ -126,6 +155,8 @@ namespace StorageStructures.Logic
         // The window's own line for a held stack that may not be stored (WarehouseWindow.StoreHeld, unchanged text).
         public const string CannotStore = "Cannot store it (equipped, a quest item, or the building is full).";
     }
+
+    public enum PreviewHook { NotTried, Absent, Bound, Failed }
 
     public enum CtrlAct { Vanilla, Deposit, Nothing }
 
