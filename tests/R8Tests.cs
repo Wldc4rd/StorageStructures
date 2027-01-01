@@ -345,8 +345,8 @@ static class R8Tests
         int roll = pres.IndexOf("int Roll(Transform parent"), end = pres.IndexOf("// The one measurement log line");
         string body = roll >= 0 && end > roll ? pres.Substring(roll, end - roll) : "";
         Check(body.Length > 0 && pres.Contains("static Material rollMat;") && body.Contains("mr.sharedMaterial = rollMat;") && !body.Contains("SetPropertyBlock")
-              && System.Text.RegularExpressions.Regex.Matches(pres, "new Material\\(").Count == 3 && pres.Contains("name = \"sstruct_cloth_base\"") && pres.Contains("new Material(from) { name = name }") && body.Contains("name = \"sstruct_parchment\""),
-            "RULE parchment: ONE material made once and shared by every roll; no property block per roll (the other two material sites are the cloth base and the bounded per-kind cloths)");
+              && System.Text.RegularExpressions.Regex.Matches(pres, "new Material\\(").Count == 4 && pres.Contains("name = \"sstruct_cloth_base\"") && pres.Contains("new Material(from) { name = name }") && body.Contains("name = \"sstruct_parchment\""),
+            "RULE parchment: ONE material made once and shared by every roll; no property block per roll (the other three material sites are the cloth base, the bounded per-kind cloths and the still copy of a door's own material, one a material)");
         Check(body.Contains("DisableKeyword(\"_EMISSION\")") && body.Contains("_EmissionColor") && body.Contains("ShaderPropertyType.Texture") && !body.Contains("ItemLook.Get"),
             "RULE parchment: emission off, every borrowed texture cleared, no item's material borrowed");
     }

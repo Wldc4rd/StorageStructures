@@ -116,27 +116,37 @@ namespace StorageStructures.Logic
             var g = plan.Grid; if (g == null) return null;
             var empty = new Dictionary<(int, int, int), PlacedUnit>();
             foreach (var u in plan.Units) if (u.SpecId == SectionCatalogue.Generic && !u.Strip && u.Cells.Count == 0 && !u.Promised) empty[(u.Run, u.Col, u.Row)] = u;
+            // Of the places on the first racks that have one: in a metre its own family stands in, else beside the family, else the first.
+            string family = UnitFamilies.Of(spec.Id); var mine = new HashSet<(int, int)>();
+            foreach (var u in plan.Units) if (!u.Strip && family != null && UnitFamilies.Of(u.SpecId) == family) for (int c = 0; c < u.Wide; c++) mine.Add((u.Run, u.Col + c));
             foreach (int pass in new[] { 0, 1, 2 })   // inside, the lean-tos, the middle when it comes last
+            {
+                (int run, int col, int row)? at = null; int best = -1;
                 for (int run = 0; run < g.Runs.Count; run++)
                 {
                     if ((g.Runs[run].Outside ? 1 : plan.Middle != MiddleUse.Any && SectionPacker.InMiddle(g, run) ? 2 : 0) != pass) continue;
                     for (int col = 0; col + spec.Wide <= g.Cols(run); col++) for (int row = 0; row + spec.Tall <= g.Rows(run) && spec.MayStandOn(g.Runs[run], row); row++)
                     {
-                        var under = new List<PlacedUnit>();
-                        for (int c = col; c < col + spec.Wide; c++) for (int r = row; r < row + spec.Tall; r++) if (empty.TryGetValue((run, c, r), out var e)) under.Add(e);
-                        if (under.Count < spec.Area) continue;
-                        var s = g.At(run, col, row);
-                        var n = new PlacedUnit { SpecId = spec.Id, GroupId = spec.Id, Ordinal = plan.Units.Where(u => u.SpecId == spec.Id).Select(u => u.Ordinal + 1).DefaultIfEmpty(0).Max(), Run = run, Col = col, Row = row, Wide = spec.Wide, Tall = spec.Tall, Levels = spec.Levels, Pitch = spec.Pitch, SlotH = spec.SlotH, Base = s.Cy - s.Sy / 2f + spec.Lift, Lift = spec.Lift };
-                        foreach (var e in under) plan.Units.Remove(e);
-                        plan.Units.Add(n);
-                        return n;
+                        bool free = true;
+                        for (int c = col; c < col + spec.Wide && free; c++) for (int r = row; r < row + spec.Tall; r++) if (!empty.ContainsKey((run, c, r))) { free = false; break; }
+                        if (!free) continue;
+                        int near = Enumerable.Range(col, spec.Wide).All(c => mine.Contains((run, c))) ? 2 : Enumerable.Range(col - 1, spec.Wide + 2).Any(c => mine.Contains((run, c))) ? 1 : 0;
+                        if (near > best) { best = near; at = (run, col, row); }
                     }
                 }
+                if (at == null) continue;
+                var (R, C, W) = at.Value; var s = g.At(R, C, W);
+                var n = new PlacedUnit { SpecId = spec.Id, GroupId = spec.Id, Ordinal = plan.Units.Where(u => u.SpecId == spec.Id).Select(u => u.Ordinal + 1).DefaultIfEmpty(0).Max(), Run = R, Col = C, Row = W, Wide = spec.Wide, Tall = spec.Tall, Levels = spec.Levels, Pitch = spec.Pitch, SlotH = spec.SlotH, Base = s.Cy - s.Sy / 2f + spec.Lift, Lift = spec.Lift };
+                for (int c = C; c < C + spec.Wide; c++) for (int r = W; r < W + spec.Tall; r++) plan.Units.Remove(empty[(R, c, r)]);
+                plan.Units.Add(n);
+                return n;
+            }
             return null;
         }
 
-        // The dev line on a repack that moved a unit: units moved and the time it took.
-        public static string Line(int unitsMoved, double ms, bool fresh)
-            => string.Format(System.Globalization.CultureInfo.InvariantCulture, "Shown restructure: {0} units moved, {1:F1} ms{2}.", unitsMoved, ms, fresh ? " (packed afresh: a unit found no room in its old place)" : "");
+        // The dev line on a repack that changed a place: units that stand elsewhere now (each once), units that are new, units gone, and the time it took.
+        public static string Counts((int moved, int added, int gone) n) => $"{n.moved} units moved, {n.added} new, {n.gone} gone";
+        public static string Line((int moved, int added, int gone) n, double ms, bool fresh)
+            => string.Format(System.Globalization.CultureInfo.InvariantCulture, "Shown restructure: {0}, {1:F1} ms{2}.", Counts(n), ms, fresh ? " (packed afresh: a unit found no room in its old place)" : "");
     }
 }

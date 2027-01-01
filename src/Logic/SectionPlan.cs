@@ -110,7 +110,17 @@ namespace StorageStructures.Logic
             return (draw, clear);
         }
 
-        // How many non-generic units moved between two plans: added, removed or at another place (the restructure line's count).
+        // The same units told apart, for the log lines: `moved` stood somewhere and stand elsewhere now, each counted ONCE; `added` are new, `gone` are no longer needed. UnitsMoved
+        // below counts places, the old and the new one of a moved unit both: 2 x moved + added + gone.
+        public static (int moved, int added, int gone) Moves(SectionPlan from, SectionPlan to)
+        {
+            var was = new Dictionary<string, string>(StringComparer.Ordinal); int moved = 0, added = 0, kept = 0;
+            if (from != null) foreach (var u in from.Units) if (u.SpecId != SectionCatalogue.Generic) was[u.SpecId + "#" + u.Ordinal] = u.PlaceKey;
+            if (to != null) foreach (var u in to.Units) if (u.SpecId != SectionCatalogue.Generic) { if (!was.TryGetValue(u.SpecId + "#" + u.Ordinal, out var at)) added++; else { kept++; if (at != u.PlaceKey) moved++; } }
+            return (moved, added, was.Count - kept);
+        }
+
+        // How many places changed between two plans: of units added, removed, or moved (then two: the old place and the new one).
         public static int UnitsMoved(SectionPlan from, SectionPlan to)
         {
             var a = new HashSet<string>(StringComparer.Ordinal); var b = new HashSet<string>(StringComparer.Ordinal);

@@ -176,7 +176,7 @@ static class R15Tests
         // At the edge: once open, the middle is cleared only with room to spare, and a deposit never moves a unit.
         var pnone = Now(R12Tests.StorehouseStock(), null, 1); var kinds = new List<PackKind>(); PackKind K(int i) => new PackKind { Key = "Map" + i.ToString("D4"), Prefab = "Map" + i, SectionId = "x", Cabinet = CabinetFamilies.BarPile, Stacks = 8, Fullness = 1f };
         var gw = SectionGrid.Build(ShelfLayout.Runs(WH.s, WH.w, WH.h, WH.d), WH.w, WH.h); SectionPlan prev = null; int flips = 0, moved = 0, at = -1;
-        for (int i = 0; i < 1200 && at < 0; i++) { kinds.Add(K(i)); if (i % 6 != 5) continue; var p = SectionPacker.PackWallsFirst(gw, kinds, 1, 24000, prev); if (prev != null) moved += prev.Units.Count(u => u.SpecId != SectionCatalogue.Generic && !p.Units.Any(v => v.SpecId == u.SpecId && v.Ordinal == u.Ordinal && v.PlaceKey == u.PlaceKey) && p.OfSpec(u.SpecId).Count() > u.Ordinal); prev = p; if (p.SectionsUsed(true) > 0) at = i; }
+        for (int i = 0; i < 1200 && at < 0; i++) { kinds.Add(K(i)); if (i % 6 != 5) continue; var p = SectionPacker.PackWallsFirst(gw, kinds, 1, 24000, prev); if (prev != null) moved += R21Tests.MovedElse(prev, p); prev = p; if (p.SectionsUsed(true) > 0) at = i; }
         var scratch = SectionPacker.PackWallsFirst(gw, kinds, 1, 24000); int wallsUsed = scratch.SectionsUsed(false) - scratch.SectionsUsed(true);
         Check(scratch.Middle == MiddleUse.Last && scratch.SectionsUsed(true) > 0 && scratch.SectionsUsed(true) <= 12 && wallsUsed == 104, $"RULE middle racks: just past what the walls hold (racks two sections high on walls of three: 104 of 156), only the rest stands in the middle ({scratch.SectionsUsed(true)} sections, {wallsUsed} on the walls)");
         // Goods taken out make nothing wait: the timer looks all the same while the middle racks stand, and not when they do not.
@@ -185,7 +185,7 @@ static class R15Tests
         var open = prev.Middle; for (int r = 0; r < 12; r++) { if (r % 2 == 0) kinds.RemoveRange(kinds.Count - 6, 6); else for (int i = 0; i < 6; i++) kinds.Add(K(at - 5 + i)); var p = SectionPacker.PackWallsFirst(gw, kinds, 1, 24000, prev); if (p.Middle != prev.Middle) flips++; prev = p; }
         kinds.RemoveRange(kinds.Count / 2, kinds.Count / 2); var half = SectionPacker.PackWallsFirst(gw, kinds, 1, 24000, prev);
         Check(at > 0 && open == MiddleUse.Last && flips <= 1 && half.SectionsUsed(true) == 0, $"RULE middle racks: a stock at the edge does not swing them open and shut ({flips} changes in 12 small moves); half the goods gone clears them ({half.SectionsUsed(true)} left)");
-        Check(moved == 0, $"RULE middle racks: opening them moves no unit that stands ({moved})");
+        Check(moved == 0, $"RULE middle racks: opening them moves no unit that stands, but a family from a rack it has outgrown to one that holds it whole ({moved} else)");
         foreach (var (name, stock) in new[] { ("real stock", LiveStock.Items()), ("Loose", R7Tests.Loose()) })
         {
             var p0 = Now(stock, null, 1); var pool = R12Tests.Pool(); int worst = 0, inMid = 0, anew = 0;
@@ -246,6 +246,6 @@ static class R15Tests
         Check(pres.Contains("var look = ItemLook.GetHung(e.Prefab);") && pres.Contains("look.BuildHung(at.transform, box.Sx, box.Sy, box.Sz, m.Yaw, e.Variant, \"gable mount\")") && pres.Contains("hung.BuildHung(at.transform, axh ? q.Sx : q.Sz, q.Sy, axh ? q.Sz : q.Sx, p.Yaw + q.Yaw")
             && pres.Contains("look.ItemType == \"Trophy\" && ItemLook.GetHung(c.Prefab) is ItemLook head"), "glue: the gables, the trophy boards and a trophy waiting on a plain shelf all draw the hung look");
         Check(look.Contains("TrophyPose.Hung(wall, V(attach.localPosition), Q(attach.localRotation), V(attach.localScale), V(off.m_position), V(off.m_rotation), V(off.m_scale))") && look.Contains("GetPrefab(\"itemstand\")") && look.Contains("ItemStand.Orientation.Vertical")
-            && look.Contains("if (big >= 0 && worn == null && hung == null)") && look.Contains("look.HeadDown = hung == null && "), "glue: the turn comes from the game's upright item stand and the kind's own data, and nothing squares it up or turns it over afterwards");
+            && look.Contains("if (big >= 0 && worn == null && hung == null && ") && look.Contains("look.HeadDown = hung == null && "), "glue: the turn comes from the game's upright item stand and the kind's own data, and nothing squares it up or turns it over afterwards");
     }
 }

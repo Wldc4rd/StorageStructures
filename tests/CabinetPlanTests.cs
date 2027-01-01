@@ -318,7 +318,7 @@ static class CabinetPlanTests
         string plugin = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../src/Plugin.cs"));
         if (!System.IO.File.Exists(plugin)) { System.Console.WriteLine("  (skip: Plugin.cs not found: " + plugin + ")"); return; }
         string src = System.IO.File.ReadAllText(plugin);
-        Check(src.Contains("public const string Version = \"0.9.24\";"), "version: Plugin.Version is 0.9.24");
+        Check(src.Contains("public const string Version = \"0.9.32\";"), "version: Plugin.Version is 0.9.32");
         Check(src.Contains("[NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Minor)]"), "version: NetworkCompatibility unchanged (EveryoneMustHaveMod, Minor)");
     }
 

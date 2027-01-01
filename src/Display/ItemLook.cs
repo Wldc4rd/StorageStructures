@@ -34,6 +34,13 @@ namespace StorageStructures.Display
         // (the worn mesh, bound to the body's bones when equipped; inactive in the prefab, so never part of a copy).
         public string ItemType;
         public bool Meal;                // eaten, and made by a recipe or on the fire (GameFacts.IsMeal): a served dish (RealSize.IsDish)
+        public string Skill;             // the skill the thing is used with (Skills.SkillType), for which end hangs up
+        float[] grip, forward, ground; List<float> points; List<float[]> partHeads;   // for HungEnds (pure) until UpEnd is worked out: the hand's place and the joint's direction in this look's frame (null: never put on a joint), the model's points, each part's own head
+        public bool Level;               // a crossbow: stock along z, bow at +z; it hangs level (ShownOrient.FitLevel)
+        public float[] RealLo, RealHi;   // the box round the model's own points, where a script may read them (null: not known); B can be larger (a part askew in its box)
+        public float RealRound;          // the farthest of those points from their middle, seen from above (0: not known)
+        public int UpEnd;                // the end of the long axis that hangs up (HungEnds, pure; 0 = not known or no rule: as it is)
+        public string Broken;            // why this look would be drawn magenta (DrawableMaterial, pure); null = it is fine
         public bool ArmorMaterial, AttachSkin;
         public string ArmorShader;
         public Material ArmorMat;
@@ -62,7 +69,7 @@ namespace StorageStructures.Display
             if (Plugin.DevCommandsOn && SizeLog.Take(carded, "card:" + prefab)) Plugin.Log.LogInfo(SizeLog.CardLine(prefab, size, SizeLog.CardPlace));
         }
 
-        public static void Forget() { cache.Clear(); wornCache.Clear(); hungCache.Clear(); }
+        public static void Forget() { cache.Clear(); wornCache.Clear(); hungCache.Clear(); setCache.Clear(); }
 
         public static ItemLook Get(string prefabName)
         {
@@ -79,6 +86,15 @@ namespace StorageStructures.Display
             cache[prefabName] = l;
             return l;
         }
+        // A kind that would be drawn magenta, on the ground or in the hand: shown as a small crate with its picture. A folded garment and a scroll never use the item's own material.
+        public static bool IsBroken(string prefabName)
+        {
+            var l = Get(prefabName); if (l == null || l.Folded) return false;
+            if (WornUnits.ClassOf(l.ItemType, null, prefabName) != WornClass.None) l = GetWorn(prefabName) ?? l;   // the model its rack shows
+            return l.SayBroken();
+        }
+        // One line in the log a kind, the first time it is asked for.
+        bool SayBroken() { if (Broken != null && warned.Add("magenta:" + Prefab)) Plugin.Log.LogWarning(Broken); return Broken != null; }
 
         // THE WORN MODEL: what the game puts on the character (decompiled VisEquipment). In the hand, on the back and on the head it instantiates the
         // item prefab's "attach" child (even an inactive one: the copy is switched on) and parents it to the joint with its world scale kept; a belt or
@@ -101,6 +117,16 @@ namespace StorageStructures.Display
             }
             wornCache[prefabName] = l = l ?? ground;
             return l;
+        }
+        // A piece of headgear SET DOWN on a board (no stand): the same model as worn, tipped until it lies (StandTop.Level, pure). A mesh a script may not read stays as it is.
+        static readonly Dictionary<string, ItemLook> setCache = new Dictionary<string, ItemLook>();
+        public static ItemLook GetSet(string prefabName)
+        {
+            if (string.IsNullOrEmpty(prefabName)) return null;
+            if (setCache.TryGetValue(prefabName, out var l)) return l;
+            GameObject prefab = ObjectDB.instance ? ObjectDB.instance.GetItemPrefab(prefabName) : null;
+            if (prefab) { var child = prefab.transform.Find("attach"); l = Read(prefab, child ? child : prefab.transform, child ? HeadTurn(prefab) : null, false, false, null, true); ReadWorn(prefab, l); if (!l.Drawable) l = null; }
+            return setCache[prefabName] = l;
         }
         public static (float x, float y, float z)? WornSize(string prefabName) { var l = GetWorn(prefabName); if (l == null) return null; var b = l.B.size * l.MostScale(null); return (b.x, b.y, b.z); }   // as it is drawn
 
@@ -161,16 +187,14 @@ namespace StorageStructures.Display
             var drop = prefab.GetComponent<ItemDrop>();
             var sh = drop && drop.m_itemData != null ? drop.m_itemData.m_shared : null;
             if (sh == null) return false;
-            bool skin = false;   // the first of the two in child order is the one the game takes
-            for (int i = 0; i < prefab.transform.childCount; i++) { string n = prefab.transform.GetChild(i).name; if (n == "attach") break; if (n == "attach_skin") { skin = true; break; } }
-            return TwinWeapons.IsPair(sh.m_itemType.ToString(), sh.m_animationState.ToString(), sh.m_attack?.m_attackAnimation, sh.m_secondaryAttack?.m_attackAnimation, skin);
+            return TwinWeapons.IsPair(sh.m_itemType.ToString(), sh.m_animationState.ToString(), sh.m_attack?.m_attackAnimation, sh.m_secondaryAttack?.m_attackAnimation, SkinFirst(prefab));   // the first of the two in child order is the one the game takes
         }
 
         // LOD 0 of every LOD group (a renderer listed in LOD 0 and a lower level counts as LOD 0), renderers outside any group as they
         // are; disabled renderers and inactive chains skipped; snow caps (Layout.IsSnowMesh) skipped.
         // `top` = the prefab itself (the ground model) or its worn child: only what is under it is read, and only the chain below it must be active.
         // `worn` = the turn the wearer's joint gives `top` (its own turn is dropped, as the game does); null = the root's frame. `pair` = shown in both hands.
-        static ItemLook Read(GameObject prefab, Transform top, Quaternion? worn = null, bool pair = false, bool ring = false, float[] hung = null)
+        static ItemLook Read(GameObject prefab, Transform top, Quaternion? worn = null, bool pair = false, bool ring = false, float[] hung = null, bool level = false)
         {
             var look = new ItemLook { Prefab = prefab.name };
             var skip = new HashSet<Renderer>();
@@ -191,6 +215,9 @@ namespace StorageStructures.Display
                 var h = Matrix4x4.identity; for (int i = 0; i < 12; i++) h[i / 4, i % 4] = hung[i];
                 toRoot = h * top.worldToLocalMatrix;
             }
+            if (worn == null && hung == null && !ring) Hand(prefab, top, toRoot, look);
+            float[] stock = null;   // a crossbow: the way its bow end points (the worn child's own +z), held in the hand or bound to the body
+            if (worn == null && hung == null && !ring && IsCrossbow(prefab)) { var at = prefab.transform.Find("attach"); stock = V(toRoot.MultiplyVector((at ? at : top).forward).normalized); }
             bool first = true;
             // real-r4 step 5: the candidate mesh parts first, then LookParts.Keep drops the ones named as effects (a glow shell, a flare
             // quad, a shadow plane), keeping all when nothing would be left. Only meshes are ever copied (no particle system, light,
@@ -204,12 +231,15 @@ namespace StorageStructures.Display
                 Mesh mesh = null;
                 if (r is SkinnedMeshRenderer smr) mesh = smr.sharedMesh;
                 else if (r is MeshRenderer) { var mf = r.GetComponent<MeshFilter>(); if (mf) mesh = mf.sharedMesh; }
-                if (!mesh) continue;
+                if (!mesh || r.sharedMaterials.Length == 0) continue;   // a renderer without any material slot is no part of the look
                 var chain = new List<string>();
                 for (var t = r.transform; t && t != top; t = t.parent) chain.Add(t.name);
                 cands.Add((r, mesh)); chains.Add(chain);
             }
             var keep = LookParts.Keep(chains, true);
+            // Then by what the parts ARE: a material that would be drawn magenta, a flat effect sheet (LookParts.Drop).
+            var seen = cands.ConvertAll(c => SeenOf(c.r, c.mesh, toRoot)); string cannot = LookParts.Drop(seen, keep, out int faulty);
+            if (cannot != null) { look.Broken = DrawableMaterial.Line(prefab.name, cands[faulty].r.name, cannot); for (int i = 0; i < keep.Length; i++) keep[i] = true; }   // a crate of the whole thing's size
             var ms = new List<float[]>(); var idx = new List<int>();
             for (int ci = 0; ci < cands.Count; ci++)
             {
@@ -222,21 +252,34 @@ namespace StorageStructures.Display
             var plain = BoxOf(ms, idx, cands);
             int big = -1; float vol = -1f;
             for (int k = 0; k < ms.Count; k++) { var e = cands[idx[k]].mesh.bounds.size; var ps = PartPose.From(ms[k]); float v = Mathf.Abs(e.x * ps.Sx * e.y * ps.Sy * e.z * ps.Sz); if (v > vol) { vol = v; big = k; } }
-            if (big >= 0 && worn == null && hung == null)
+            if (big >= 0 && worn == null && hung == null && !(pair && PartPose.Crossed(ms, idx.ConvertAll(i => V(cands[i].mesh.bounds.size)))))
             {
                 var turn = PartPose.From(ms[big]).Square();
                 var sq = ms.ConvertAll(m => PartPose.Turned(turn, m));
                 var b = BoxOf(sq, idx, cands);
-                if (PartPose.Tighter(plain.size.x, plain.size.y, plain.size.z, b.size.x, b.size.y, b.size.z)) ms = sq;
+                if (PartPose.Tighter(plain.size.x, plain.size.y, plain.size.z, b.size.x, b.size.y, b.size.z))
+                {
+                    // Not when the model's own points are tighter still as it is: a mesh lying askew in its OWN axes that its maker has turned straight.
+                    var own = ring ? null : TrueBox(ms, idx, cands);
+                    if (own != null && PartPose.Tighter(b.size.x, b.size.y, b.size.z, own.Value.size.x, own.Value.size.y, own.Value.size.z)) look.trueBox = own;
+                    else { ms = sq; look.grip = Turn3(turn, look.grip); look.forward = Turn3(turn, look.forward); look.ground = Turn3(turn, look.ground); stock = Turn3(turn, stock); }
+                }
+            }
+            if (stock != null && ms.Count > 0)
+            {
+                var turn = PartPose.ToFront(stock); ms = ms.ConvertAll(m => PartPose.Turned(turn, m)); look.Level = true; look.trueBox = null;
+                look.grip = Turn3(turn, look.grip); look.forward = Turn3(turn, look.forward); look.ground = Turn3(turn, look.ground);
             }
             // A look standing on its tip with a broad flat top is turned over (ShownOrient.HeadDown, pure), from the points of the meshes a
             // script may read: half a turn about x, for every part.
-            look.HeadDown = hung == null && ShownOrient.HeadDown(PointsOf(ms, idx, cands));
+            if (hung == null) look.points = PointsOf(ms, idx, cands);
+            look.HeadDown = hung == null && ShownOrient.HeadDown(look.points);
             if (ring && ms.Count > 0)
             {
                 var rb = BoxOf(ms, idx, cands).size; var turn = RingBed.HeadUp(PointsOf(ms, idx, cands), rb.x, rb.y, rb.z);
                 ms = ms.ConvertAll(m => PartPose.Turned(turn, m)); look.HeadDown = false;
             }
+            if (level && ms.Count > 0 && StandTop.Level(PointsOf(ms, idx, cands)) is float[] down) { ms = ms.ConvertAll(m => PartPose.Turned(down, m)); look.HeadDown = false; look.trueBox = null; look.points = PointsOf(ms, idx, cands); }
             if (pair && ms.Count > 0)
             {
                 // A pair whose model holds one weapon is held twice, side by side (TwinWeapons, pure): the size, the rack and the drawing all follow.
@@ -247,6 +290,17 @@ namespace StorageStructures.Display
                     int one = ms.Count; var two = new List<float[]>();
                     for (int w = 0; w < 2; w++) for (int k = 0; k < one; k++) two.Add(TwinWeapons.Placed(ms[k], mid, size, w));
                     ms = two; idx.AddRange(idx.GetRange(0, one)); look.Paired = true;
+                }
+            }
+            if (look.Paired) look.points = PointsOf(ms, idx, cands);   // held twice: the pair's own points
+            if (worn == null && hung == null && !ring && look.points != null && look.points.Count > 0 && Hafted(prefab))
+            {
+                look.partHeads = new List<float[]>();
+                for (int k = 0; k < ms.Count; k++)
+                {
+                    var ps = PartPose.From(ms[k]); var v = cands[idx[k]].mesh.vertices; int step = Mathf.Max(1, v.Length / PointsMax); var L = new List<float>();
+                    for (int i = 0; i < v.Length; i += step) { L.Add(v[i].x * ps.Sx); L.Add(v[i].y * ps.Sy); L.Add(v[i].z * ps.Sz); }
+                    look.partHeads.Add(HungEnds.PartHead(L, new[] { ps.R00, ps.R01, ps.R02, ps.R10, ps.R11, ps.R12, ps.R20, ps.R21, ps.R22 }));
                 }
             }
             for (int k = 0; k < ms.Count; k++)
@@ -265,7 +319,98 @@ namespace StorageStructures.Display
                 look.B.Encapsulate(hi);
                 for (int s = 0; s < mesh.subMeshCount; s++) look.Triangles += (int)(mesh.GetIndexCount(s) / 3);
             }
+            if (look.trueBox != null && !look.Paired) look.B = look.trueBox.Value;
+            Real(look);
             return look;
+        }
+
+        static void Real(ItemLook look)
+        {
+            var p = look.points; if (p == null || p.Count < 3) return;
+            look.RealLo = new[] { p[0], p[1], p[2] }; look.RealHi = new[] { p[0], p[1], p[2] };
+            for (int i = 3; i + 2 < p.Count; i += 3) for (int a = 0; a < 3; a++) { look.RealLo[a] = Mathf.Min(look.RealLo[a], p[i + a]); look.RealHi[a] = Mathf.Max(look.RealHi[a], p[i + a]); }
+            float mx = (look.RealLo[0] + look.RealHi[0]) / 2f, mz = (look.RealLo[2] + look.RealHi[2]) / 2f;
+            for (int i = 0; i + 2 < p.Count; i += 3) look.RealRound = Mathf.Max(look.RealRound, Mathf.Sqrt((p[i] - mx) * (p[i] - mx) + (p[i + 2] - mz) * (p[i + 2] - mz)));
+        }
+        // The radius of the round a copy built standing in this box takes up, however it is turned: round the model's own points; not known: round its whole box.
+        public float Round(Vector3 boxSize, float yaw, string place)
+            => (RealRound > 0f ? RealRound : Mathf.Sqrt(B.size.x * B.size.x + B.size.z * B.size.z) / 2f) * PoseIn(boxSize, yaw, place, false, false, false, out _).Scale;
+        // How far a copy built standing in this box is moved so that the model itself, not its box, rests and is in the middle (StandTop.Off, pure).
+        public Vector3 Off(Vector3 boxSize, float yaw, string place)
+        {
+            var p = PoseIn(boxSize, yaw, place, false, false, false, out _); if (p.Pitch != 0f || p.Roll != 0f) return Vector3.zero;
+            var o = StandTop.Off(V(B.min), V(B.max), RealLo, RealHi, p.Yaw, p.Scale); return new Vector3(o.x, o.y, o.z);
+        }
+        // Where the hand holds a copy flat on a wall, from the middle of its box: along the wall, up. Null = not known (no free worn model, or a pair).
+        public (float x, float y)? GripOnWall(Vector3 boxSize, string place)
+        {
+            if (grip == null || Paired) return null;
+            var p = PoseIn(boxSize, 0f, place, true, false, false, out _); var g = ShownOrient.Posed(p, (grip[0] - B.center.x) * p.Scale, (grip[1] - B.center.y) * p.Scale, (grip[2] - B.center.z) * p.Scale); return (g.x, g.y);
+        }
+        // How high a copy hung in this box is drawn (longest axis upright).
+        public float DrawnHung(Vector3 boxSize, float yaw, string place) { var p = PoseIn(boxSize, yaw, place, true, false, false, out _); return p.Height * p.Scale; }
+
+        // Where the hand is and which way the joint's +z points, in the look's frame: the game sets the origin of the worn child on the joint, moved and turned
+        // by the item's "equipoffset" (decompiled VisEquipment.AttachItem). For the ground model only when that child is part of it. The game takes the first
+        // of "attach" and "attach_skin": with the second first the thing is bound to the body and "attach" is only how it lies on the ground: nothing known.
+        static void Hand(GameObject prefab, Transform top, Matrix4x4 toRoot, ItemLook look)
+        {
+            var at = top != prefab.transform ? top : prefab.transform.Find("attach");
+            if (!at || (at != top && !at.gameObject.activeSelf) || SkinFirst(prefab)) { if (SkinFirst(prefab)) look.ground = V(toRoot.MultiplyVector(prefab.transform.forward).normalized); return; }
+            var off = prefab.transform.Find("equipoffset"); var back = off ? Quaternion.Inverse(off.rotation) : Quaternion.identity;
+            var p = at.position; if (off) p += at.rotation * (back * -off.position);
+            var q = toRoot.MultiplyPoint3x4(p); var f = toRoot.MultiplyVector(at.rotation * (back * Vector3.forward)).normalized;
+            look.grip = V(q); look.forward = V(f);
+        }
+        static bool Hafted(GameObject prefab)
+        {
+            var sh = prefab.GetComponent<ItemDrop>()?.m_itemData?.m_shared; if (sh == null) return false;
+            var rule = HungEnds.RuleFor(sh.m_itemType.ToString(), sh.m_skillType.ToString(), prefab.name); return rule == EndRule.HeadUp || rule == EndRule.GripUp;
+        }
+        static bool IsCrossbow(GameObject prefab)
+        {
+            var sh = prefab.GetComponent<ItemDrop>()?.m_itemData?.m_shared; return sh != null && WornUnits.IsCrossbow(sh.m_itemType.ToString(), sh.m_skillType.ToString());
+        }
+        static bool SkinFirst(GameObject prefab)
+        {
+            for (int i = 0; i < prefab.transform.childCount; i++) { string n = prefab.transform.GetChild(i).name; if (n == "attach") return false; if (n == "attach_skin") return true; }
+            return false;
+        }
+        static float[] Turn3(float[] a, float[] v) => v == null ? null : new[] { a[0] * v[0] + a[1] * v[1] + a[2] * v[2], a[3] * v[0] + a[4] * v[1] + a[5] * v[2], a[6] * v[0] + a[7] * v[1] + a[8] * v[2] };
+        // The box round every point of the look itself (not round its meshes' boxes); null when a mesh may not be read.
+        Bounds? trueBox;
+        static Bounds? TrueBox(List<float[]> ms, List<int> idx, List<(Renderer r, Mesh mesh)> cands)
+        {
+            Bounds? b = null;
+            for (int k = 0; k < ms.Count; k++)
+            {
+                var mesh = cands[idx[k]].mesh; if (!mesh.isReadable) return null;
+                var ps = PartPose.From(ms[k]);
+                foreach (var v in mesh.vertices) { var q = ps.Apply(v.x, v.y, v.z); var p = new Vector3(q.x, q.y, q.z); if (b == null) b = new Bounds(p, Vector3.zero); else { var c = b.Value; c.Encapsulate(p); b = c; } }
+            }
+            return b;
+        }
+
+        static LookParts.Seen SeenOf(Renderer r, Mesh mesh, Matrix4x4 toRoot)
+        {
+            var m = toRoot * r.transform.localToWorldMatrix; var ps = PartPose.From(new[] { m.m00, m.m01, m.m02, m.m03, m.m10, m.m11, m.m12, m.m13, m.m20, m.m21, m.m22, m.m23 });
+            var c = mesh.bounds.center; var e = mesh.bounds.extents; var q = ps.Bounds(c.x, c.y, c.z, e.x, e.y, e.z); var mats = r.sharedMaterials; string shader = null; bool blended = false, glows = false;
+            foreach (var mt in mats)
+            {
+                var sh = mt ? mt.shader : null; if (!sh) continue;
+                if (shader == null || LookParts.EffectShader(sh.name)) shader = sh.name;
+                if (mt.renderQueue >= 3000) blended = true;
+                for (int i = 0; i < sh.GetPropertyCount(); i++) if (sh.GetPropertyType(i) == UnityEngine.Rendering.ShaderPropertyType.Color && EmissionCap.IsGlowProp(sh.GetPropertyName(i))) { var g = mt.GetColor(sh.GetPropertyName(i)); if (g.r > 1e-4f || g.g > 1e-4f || g.b > 1e-4f) glows = true; }
+            }
+            return new LookParts.Seen { Own = new[] { Mathf.Abs(2f * e.x * ps.Sx), Mathf.Abs(2f * e.y * ps.Sy), Mathf.Abs(2f * e.z * ps.Sz) }, Lo = new[] { q.x0, q.y0, q.z0 }, Hi = new[] { q.x1, q.y1, q.z1 }, Shader = shader, Fault = FaultOf(mats), Blended = blended, Glows = glows };
+        }
+
+        // The first of a renderer's materials the game would draw magenta (DrawableMaterial, pure); null = all fine.
+        static string FaultOf(Material[] mats)
+        {
+            if (mats == null) return null;
+            foreach (var m in mats) { var sh = m ? m.shader : null; var f = DrawableMaterial.Fault(m, sh ? sh.name : null, sh && sh.isSupported); if (f != null) return f; }
+            return null;
         }
 
         static List<TwinWeapons.Span> PartSpans(List<float[]> ms, List<int> idx, List<(Renderer r, Mesh mesh)> cands, int broad, int len)
@@ -342,7 +487,8 @@ namespace StorageStructures.Display
                 var shared = drop != null && drop.m_itemData != null ? drop.m_itemData.m_shared : null;
                 if (shared != null)
                 {
-                    l.ItemType = shared.m_itemType.ToString();
+                    l.ItemType = shared.m_itemType.ToString(); l.Skill = shared.m_skillType.ToString();
+                    l.UpEnd = HungEnds.UpEnd(HungEnds.RuleFor(l.ItemType, l.Skill, l.Prefab), new HungEnds.Model { Lo = V(l.B.min), Hi = V(l.B.max), Grip = l.grip, Forward = l.forward, Ground = l.ground, Reversed = HungEnds.Reversed(l.Skill, shared.m_attack?.m_attackAnimation, l.ItemType), Points = l.points, PartHeads = l.partHeads });
                     l.Meal = GameFacts.IsMeal(shared);
                     l.ArmorMaterial = shared.m_armorMaterial != null;
                     l.ArmorMat = shared.m_armorMaterial;
@@ -356,6 +502,7 @@ namespace StorageStructures.Display
                 }
             }
             catch (System.Exception e) { if (warned.Add("worn:" + l.Prefab)) Plugin.Log.LogInfo($"Shown contents: worn-look read of '{l.Prefab}' skipped ({e.GetType().Name})."); }
+            finally { l.points = null; l.partHeads = null; }
         }
 
         static bool ActiveChain(Transform t, Transform root)
@@ -374,9 +521,10 @@ namespace StorageStructures.Display
             // real-r1 step 3: a hung copy is turned so its longest axis is vertical (ShownOrient.FitHung: pitch / roll), then hung by its top.
             // real-r3 step 3: a flat look on a shelf cell stands on edge (ShownOrient.FlatOnEdge; with Size cap on only).
             var pose = place == WornUnits.HelmShelf + " cell" || place == WornUnits.HelmWide + " cell" || place == WornUnits.RingTray + " cell" ? ShownOrient.FitFacing(B.size.x, B.size.y, B.size.z, boxSize.x, boxSize.y, boxSize.z, yaw)
+                     : hang && Level ? ShownOrient.FitLevel(B.size.x, B.size.y, B.size.z, boxSize.x, boxSize.y, boxSize.z, yaw)
                      : place != null && place.EndsWith(" cell", System.StringComparison.Ordinal) && WornUnits.IsLongWall(place.Substring(0, place.Length - 5)) ? ShownOrient.FitAlongWall(B.size.x, B.size.y, B.size.z, boxSize.x, boxSize.y, boxSize.z, yaw)
-                     : hang && face ? ShownOrient.FitHungFace(B.size.x, B.size.y, B.size.z, boxSize.x, boxSize.y, boxSize.z, yaw)
-                     : hang ? ShownOrient.FitHung(B.size.x, B.size.y, B.size.z, boxSize.x, boxSize.y, boxSize.z, yaw)
+                     : hang && face ? ShownOrient.EndUp(ShownOrient.FitHungFace(B.size.x, B.size.y, B.size.z, boxSize.x, boxSize.y, boxSize.z, yaw), UpEnd)   // one end up per kind (HungEnds)
+                     : hang ? ShownOrient.EndUp(ShownOrient.FitHung(B.size.x, B.size.y, B.size.z, boxSize.x, boxSize.y, boxSize.z, yaw), UpEnd)
                      : ShownOrient.AtPlace(B.size.x, B.size.y, B.size.z, uncut.x, uncut.y, uncut.z, yaw, place, Cap, onEdge);
             if (HeadDown && !hang && !onEdge && pose.Pitch == 0f && ShownOrient.MayTurnOver(place)) pose.Pitch = 180f;
             pose.Scale = Mathf.Min(pose.Scale, MostScale(place));
@@ -517,6 +665,13 @@ namespace StorageStructures.Display
         int Meshes(Transform under, Vector3 offset, int variant, List<(Transform t, Mesh m, string n)> built)
         {
             int made = 0;
+            if (SayBroken())
+            {
+                // Never magenta: where a crate with its picture has no place (a hook, a rafter, the unsorted heap) a small closed crate of the thing's own size.
+                var c = B.center + offset; var crate = SizeCap.BoxParts(Mathf.Max(0.1f, B.size.x), Mathf.Max(0.1f, B.size.y), Mathf.Max(0.1f, B.size.z), true);
+                for (int i = 0; i < crate.Count; i++) { var q = crate[i]; q.Cx += c.x; q.Cy += c.y; q.Cz += c.z; StorageStructures.Models.PlacePart(under, i, q); }
+                return 0;
+            }
             for (int pi = 0; pi < Parts.Count; pi++)
             {
                 var p = Parts[pi];
@@ -672,7 +827,7 @@ namespace StorageStructures.Display
         {
             try
             {
-                if (built == null || built.Count == 0 || !parent || builtSaid.Contains(Prefab + "|" + (place ?? ""))) return;
+                if (built == null || built.Count == 0 || !parent || trueBox != null || builtSaid.Contains(Prefab + "|" + (place ?? ""))) return;
                 var toBox = parent.worldToLocalMatrix;
                 var parts = new List<BuiltPart>(built.Count);
                 foreach (var b in built)

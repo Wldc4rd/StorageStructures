@@ -9,6 +9,8 @@
 // - LongWall 3x1, one place over all three metres: a long broad thing (a great bow) flat on the wall, its length along it.
 // - RingTray 1x1: finger rings pushed upright into a dark felt bed that leans to the room (RingBed), at the size they have on a finger.
 // - GreatWall 3x2, one place over all of it: what is long AND broad (a great crossbow, a war scythe), flat on the wall, its length along it.
+// CROSSBOWS hang level, all of them (ShownOrient.FitLevel): upright, two metres of rack hold those of 1.86 m and less, and half of them are longer. Up to 1.96 m long
+//   on the two metre BigWall, longer on a LongWall or GreatWall, a small one for the other hand on a WidePeg.
 // - LongWall4, LongWall6: the same over four and six metres.                           - BigStand 2x2 on the floor, along a side wall: a thing deep in every way.
 // - HelmShelf: open boards, each helmet on a stand, its front to the room, two a metre. - HelmWide: the same for helmets over half a metre wide, one a metre.
 // - TrinketBoard 1x1: belts and trinkets laid flat.
@@ -19,7 +21,7 @@ using System.Collections.Generic;
 
 namespace StorageStructures.Logic
 {
-    public enum WornClass { None, Weapon, Shield, Helmet, Trinket, Ring }
+    public enum WornClass { None, Weapon, Shield, Helmet, Trinket, Ring, Crossbow }
 
     public static class WornUnits
     {
@@ -42,7 +44,7 @@ namespace StorageStructures.Logic
         public static readonly UnitSpec[] Specs =
         {
             S(ToolWall, "Tool pegs", 1, 1, 1, 1f, 0.95f), S(WidePeg, "Wide pegs", 1, 1, 1, 1f, 0.95f), S(WeaponWall, "Weapon wall", 1, 2, 1, 2f, 1.95f), S(WideWall, "Wide weapon wall", 1, 2, 1, 2f, 1.95f),
-            S(ShieldRack, "Shield rack", 1, 1, 1, 1f, 0.95f), S(BigWall, "Great shield wall", 2, 2, 1, 2f, 1.95f), S(LongRack, "Long rack", 3, 1, 2, 0.48f, 0.42f), S(LongWall, "Long wall", 3, 1, 1, 1f, 0.95f),
+            S(ShieldRack, "Shield rack", 1, 1, 1, 1f, 0.95f), S(BigWall, "Great shield wall", 2, 2, 1, 2f, 1.95f), new UnitSpec { Id = LongRack, Title = "Long rack", Draw = LongRack, Wide = 3, Tall = 1, Levels = 2, Lift = 0.10f, Pitch = 0.45f, SlotH = 0.39f }, S(LongWall, "Long wall", 3, 1, 1, 1f, 0.95f),
             S(LongWall4, "Long wall, four metres", 4, 1, 1, 1f, 0.95f), S(LongWall6, "Long wall, six metres", 6, 1, 1, 1f, 0.95f), S(GreatWall, "Great wall", 3, 2, 1, 2f, 1.95f),
             new UnitSpec { Id = BigStand, Title = "Floor stand", Draw = BigStand, Wide = 2, Tall = 2, FloorOnly = true, WallOnly = true, Levels = 1, Pitch = 2f, SlotH = 1.95f },
             S(HelmShelf, "Helmet stands", 1, 2, 3, 0.64f, 0.58f), S(HelmWide, "Wide helmet stands", 1, 2, 3, 0.64f, 0.58f), S(TrinketBoard, "Trinket board", 1, 1, 3, 0.32f, 0.26f), new UnitSpec { Id = RingTray, Title = "Ring tray", Draw = RingTray, Wide = 1, Tall = 1, MaxRow = 1, Levels = 2, Pitch = 0.5f, SlotH = 0.45f },
@@ -53,6 +55,11 @@ namespace StorageStructures.Logic
         // ammunition and trophies sections, and saddles and backpacks (big things kept as one-offs). Garments (chest, legs, cape) have no free
         // model: the game skins them to the body; they stay folded or rolled.
         public static readonly string[] NotWornSections = { "bombs", "ammo", "trophies" };
+        public static bool IsCrossbow(string itemType, string skill) => skill == "Crossbows" && (itemType == "Shield" || Array.IndexOf(TwinWeapons.HeldTypes, itemType) >= 0 || itemType == "Bow");
+        public static WornClass ClassOf(string itemType, string sectionId, string prefab, string skill)
+        {
+            var c = ClassOf(itemType, sectionId, prefab); return c != WornClass.None && IsCrossbow(itemType, skill) ? WornClass.Crossbow : c;
+        }
         public static WornClass ClassOf(string itemType, string sectionId, string prefab)
         {
             if (string.IsNullOrEmpty(itemType) || string.IsNullOrEmpty(prefab) || (sectionId != null && Array.IndexOf(NotWornSections, sectionId) >= 0)) return WornClass.None;
@@ -84,7 +91,7 @@ namespace StorageStructures.Logic
         public static float RingScale(float bx, float by, float bz) => Math.Min(1f, RingSize / Math.Max(1e-4f, Math.Max(bx, Math.Max(by, bz))));
 
         // The room a unit offers, on the shallowest rack (0.5 m deep): Edge = the widest thing that hangs edge-on, Deep = the deepest that stands.
-        public const float Gap = 0.02f, Back = 0.06f, Edge = 0.42f, Deep = 0.46f, Half = 0.46f, Full = 0.94f, TallOne = 0.88f, TallTwo = 1.86f, LongMax = 2.995f, LongH = 0.38f, WallH = 0.92f;
+        public const float Gap = 0.02f, Back = 0.06f, Edge = 0.42f, Deep = 0.46f, Half = 0.46f, Full = 0.94f, TallOne = 0.88f, TallTwo = 1.86f, LongMax = 2.995f, LongTwo = 1.96f, LongH = 0.38f, WallH = 0.92f;
         // How far a deep thing may stand out of its rack into the aisle, and the deepest that hangs so (the back board's thickness behind it); the floor stand's
         // own reach (only along the side walls and lean-tos, where no other rack's stand can face it); a helmet's stand and the highest helmet on it.
         public const float Out = 0.125f, EdgeOut = 0.575f, BigOut = 0.45f, BigDeep = 0.93f, StandH = 0.14f, HelmH = 0.42f;
@@ -108,6 +115,12 @@ namespace StorageStructures.Logic
             if (k == WornClass.Ring) return RingTray;
             if (k == WornClass.Helmet && by <= HelmH && bz <= EdgeOut && bx <= Full) return bx <= Half ? HelmShelf : HelmWide;   // as worn: x across the face, z to the front
             if (k == WornClass.Trinket) { var s = StoodSize(bx, by, bz); if (s.a <= Half && s.u <= 0.22f && s.c <= Deep) return TrinketBoard; }
+            if (k == WornClass.Crossbow && by <= EdgeOut)   // level: z along the run, x up, y away from the wall
+            {
+                if (bz <= Full && bx <= WallH) return WidePeg;
+                if (bz <= LongTwo && bx <= TallTwo) return BigWall;
+                if (bz <= LongMax && bx <= TallTwo) return bx <= WallH ? LongWall : GreatWall;
+            }
             var h = HungSize(bx, by, bz);
             bool narrow = h.c <= Edge && (h.a <= Half || (h.a <= Edge && h.c <= Half));
             if (h.u <= TallOne && h.c <= EdgeOut && h.a <= Full) return k == WornClass.Shield ? ShieldRack : narrow ? ToolWall : WidePeg;
@@ -127,7 +140,7 @@ namespace StorageStructures.Logic
         const float Slack = 1.0005f;
         // Where a thing hung on a back board starts, from the board's own back: its usual air, less when it is deep, never inside the board.
         static float BackAt(float dep, float sc) => Math.Max(BT, Math.Min(Back, dep - sc));
-        public static List<Placed> Copies(string typeId, int n, float bx, float by, float bz, float sx, float sy, float sz, float faceYaw, uint seed)
+        public static List<Placed> Copies(string typeId, int n, float bx, float by, float bz, float sx, float sy, float sz, float faceYaw, uint seed, bool level = false)
         {
             var L = new List<Placed>();
             if (n <= 0 || sx <= 0f || sy <= 0f || sz <= 0f || bx <= 0f || by <= 0f || bz <= 0f) return L;
@@ -155,10 +168,10 @@ namespace StorageStructures.Logic
                 }
                 return L;
             }
-            if (IsLongWall(typeId))
+            if (IsLongWall(typeId) || (level && t.Hang))
             {
                 // One, or two one above the other, flat on the wall.
-                var w = ShownOrient.FitAlongWall(bx, by, bz, 99f, 99f, 99f, 0f);
+                var w = level ? ShownOrient.FitLevel(bx, by, bz, 99f, 99f, 99f, 0f) : ShownOrient.FitAlongWall(bx, by, bz, 99f, 99f, 99f, 0f);
                 int m2 = Math.Max(1, Math.Min(n, (int)((sy + 1e-4f) / (w.Height + Gap))));
                 for (int i = 0; i < m2; i++) Add(0.3f * Math.Max(0f, len - w.FootX) * ScrollRack.Jit(seed, 340 + i), -f * (dep / 2f - BackAt(dep, w.FootZ) - w.FootZ / 2f), sy / 2f - (i + 0.5f) * sy / m2, w.FootX, w.FootZ, w.Height, 0f, true);
                 return L;
@@ -215,6 +228,19 @@ namespace StorageStructures.Logic
             return L;
         }
 
+        // THE ARMS UNDER A LONG THING FLAT ON A LONG WALL. Such a wall had a board and one rail near its top; the thing lay in front of the board with nothing under it. Two arms, as the long rack
+        // has them, from the board to the thing's front: in the thing's own frame (x along the wall, y up, z to the room, from the middle of its box `len` x `high` x `deep`).
+        // How high: under the shaft. The hand holds a thing by its shaft (`gripX`, `gripY`; null = not known), which is taken to run level through the hand, Shaft to its underside; not known:
+        // under the thing's lowest point. `hold` = half the way between the arms (a bow's limbs bend away from its grip, a crossbow's stock is short); 0 = ArmAt of the length each side.
+        // `floor` = the place's floor in the same frame: no arm goes into it.
+        public const float Shaft = 0.03f, ArmAt = 0.22f, BowHold = 0.10f, StockHold = 0.20f, ArmW = 0.07f, ArmT = 0.04f;
+        public static List<PartBox> Arms(float len, float high, float deep, float? gripX, float? gripY, float hold, float floor)
+        {
+            var L = new List<PartBox>(); float top = Math.Max(Math.Max(-high / 2f, (gripY ?? -99f) - Shaft), floor + ArmT), z0 = -deep / 2f - (Back - BT), z1 = deep / 2f + 0.01f, most = Math.Max(0f, len / 2f - ArmW), mid = hold > 0f ? gripX ?? 0f : 0f, off = hold > 0f ? hold : ArmAt * len;
+            foreach (int s in new[] { -1, 1 }) L.Add(new PartBox { Name = Layout.FallbackRoof, Fit = Fit.Panel, Cx = Math.Max(-most, Math.Min(most, mid + s * off)), Cy = top - ArmT / 2f, Cz = (z0 + z1) / 2f, Sx = ArmW, Sy = ArmT, Sz = z1 - z0 });
+            return L;
+        }
+
         // A helmet's stand, from the cell's centre, under and inside the helmet's own box: a post, a collar the rim rests on, and a head form of the
         // ring tray's near-black felt in the helmet's BACK half: through the opening of a hood a round of pale wood read as a board. `faceYaw` = the room side.
         public const float FormW = 0.36f, FormH = 0.40f, FormBack = 0.021f;
@@ -245,7 +271,9 @@ namespace StorageStructures.Logic
             void Panel(float a, float c, float y, float sa, float sc, float sy) => L.Add(P(r, Layout.FallbackRoof, Fit.Panel, a, c, y, sa, sc, sy));
             if (t.Hang)
             {
-                Panel(am, BackOf(r, BT / 2f), y0 + h / 2f, al, BT, h);
+                // Over another unit the board reaches down to where a shelf would have its board: else a strip of stone shows between two racks.
+                float down = y0 > Layout.FloorT + 0.03f ? BT : 0f;
+                Panel(am, BackOf(r, BT / 2f), y0 + (h - down) / 2f, al, BT, h + down);
                 foreach (float k in h > 1.2f ? new[] { 0.45f, 0.97f } : new[] { 0.95f }) L.Add(P(r, st.Beam, Fit.Beam, am, BackOf(r, BT + 0.02f), y0 + h * k, al, 0.04f, 0.06f));
                 bool shields = t.Id == ShieldRack || t.Id == BigWall;
                 if (shields) L.Add(P(r, Layout.FallbackRoof, Fit.Panel, am, BackOf(r, BT + 0.02f), y0 + h * 0.5f, al, 0.03f, 0.12f));
@@ -254,7 +282,8 @@ namespace StorageStructures.Logic
             }
             if (t.Id == LongRack)
             {
-                L.Add(P(r, st.Post, Fit.Post, am, BackOf(r, PostT / 2f), y0 + h / 2f, PostT, PostT, h));
+                // The lowest arms stand Lift over the floor: at the floor's own height they lay inside the floor slab, and the lowest spear had no holder to be seen.
+                L.Add(P(r, st.Post, Fit.Post, am, BackOf(r, PostT / 2f), y0 + (h - r.Lift) / 2f, PostT, PostT, h + r.Lift));
                 for (int lv = 0; lv < r.Levels; lv++) Panel(am, mid, ShelfLayout.LevelY(r, lv) - 0.02f, 0.07f, dep, 0.04f);
                 return L;
             }

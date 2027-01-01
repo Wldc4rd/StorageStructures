@@ -181,16 +181,16 @@ static class R11Tests
         string pres = System.IO.File.ReadAllText(R4Tests.Src("Display/ShelfPresenter.cs")), bind = System.IO.File.ReadAllText(R4Tests.Src("Display/IndexBinding.cs"));
         Check(pres.Contains("bool sections = SectionMode.On(DisplayConfig.SectionUnits != null && DisplayConfig.SectionUnits.Value, cabinets);") && bind.Contains("\"Section units\", true"),
             "glue: [Display] Section units (default on) gates section mode with Cabinets");
-        Check(pres.Contains("bool repacked = next == null || clock.Sort(WorldTime, ResortMinutes, idx.Revision, next);") && pres.Contains("next = SectionPlanBuild.Guarded(grid, kindsWorn, kinds, kindsPlain, mps, CapFor(container, mps), shownSections);") && pres.Contains("SectionPlan next = shownSections == null || sortNow ? null : RestructureRule.Patch(shownSections,"),
+        Check(pres.Contains("bool repacked = next == null || clock.Sort(WorldTime, ResortMinutes, idx.Revision, next);") && pres.Contains("next = SectionPlanBuild.Guarded(grid, kindsWorn, kinds, kindsPlain, mps, CapFor(container, mps), before);") && pres.Contains("SectionPlan next = before == null || sortNow ? null : RestructureRule.Patch(before,"),
             "glue: a repack over the previous plan only for the first plan, a flip of a setting or the re-sort timer, else the patch (deposits wait)");
         Check(pres.Contains("var (draw, clear) = SectionPlan.ChangedUnits(shownSections, next);") && pres.Contains("foreach (var k in clear) if (unitRoots.TryGetValue(k, out var r)) { Destroy(r.gameObject); unitRoots.Remove(k); }") && pres.Contains("foreach (var k in draw) if (byKey.TryGetValue(k, out var u)) made += RebuildUnit(u);"),
             "glue: only the units whose place or contents moved are rebuilt; the places that lost their unit are emptied");
-        Check(pres.Contains("if (Plugin.DevCommandsOn && shownSections != null && (moved > 0 || next.Fresh)) Plugin.Log.LogInfo(RestructureRule.Line(moved, pms, next.Fresh));"), "glue: 'Shown restructure:' line behind the dev switch, on a repack that moved a unit");
+        Check(pres.Contains("if (Plugin.DevCommandsOn && shownSections != null && (moved != (0, 0, 0) || next.Fresh)) Plugin.Log.LogInfo(RestructureRule.Line(moved, pms, next.Fresh));"), "glue: 'Shown restructure:' line behind the dev switch, on a repack that moved a unit");
         Check(pres.Contains("if (sections) PickTableBuild.FromSections(shownSections, plan, idx, Picks, runs.Mounts, runs.Segments, runs.Hooks, def.Size, boxed, irregular);"), "glue: the pick table from the section plan in section mode");
         Check(pres.Contains("if (type.Arrange == SectionArrange.Rolled)") && pres.Contains("SectionPose.RolledCloth(models, box.x, box.y, box.z, yaw, seed)") && pres.Contains("if (type.Arrange == SectionArrange.Stand)") && pres.Contains("SectionPose.ShieldRail(n, fb.x, fb.y, fb.z, p.Yaw, rs)"),
             "glue: the dresser's rolled cloth and the stand's shield rail are drawn by SectionPose");
         Check(pres.Contains("made += DrawBay(br, run, bi, type, cells, places, infos[bi], PickTableBuild.UnitSeed(u, bi));") && pres.Contains("return DrawBay(br, run, bayInRun, UnitTypes.Get(bay.Type)"), "glue: a unit's bays and a building's bays are drawn by the one DrawBay");
-        Check(pres.Contains("if (sections) { foreach (var br in bayRoots) for (int i = br.childCount - 1; i >= 0; i--) Destroy(br.GetChild(i).gameObject); shown = null; }") && pres.Contains("else { ClearUnits(); shownSections = null; }"), "glue: a flip of the switch clears the other mode's drawing and plans afresh");
+        Check(pres.Contains("if (sections) { foreach (var br in bayRoots) for (int i = br.childCount - 1; i >= 0; i--) Destroy(br.GetChild(i).gameObject); }") && pres.Contains("shown = SectionMode.ShownBefore(sections, sectionsOn, shown);") && pres.Contains("else { ClearUnits(); shownSections = null; }"), "glue: a flip of the switch clears the other mode's drawing and plans afresh");
     }
 
     // Step 4: deposits to generic shelving, periodic restructuring.
@@ -238,7 +238,7 @@ static class R11Tests
         // emptied and rebuilt as the rack); every place whose unit and contents are unchanged is left alone.
         var rackAt = rp.OfSpec(SectionCatalogue.ScrollRack).First().PlaceKey;
         Check(rd.Contains(rackAt) && rd.Count + rc.Count <= 1 + scrollCells.Select(x => x.u.PlaceKey).Distinct().Count(), $"RULE repack redraw: the new rack's place is redrawn ({rd.Count} drawn, {rc.Count} cleared), nothing else is touched");
-        Check(RestructureRule.Line(3, 12.345, false) == "Shown restructure: 3 units moved, 12.3 ms." && RestructureRule.Line(0, 1.0, true).StartsWith("Shown restructure: 0 units moved, 1.0 ms (packed afresh"), "RULE restructure line: 'Shown restructure: <n> units moved, <ms> ms'");
+        Check(RestructureRule.Line((3, 2, 1), 12.345, false) == "Shown restructure: 3 units moved, 2 new, 1 gone, 12.3 ms." && RestructureRule.Line((0, 0, 0), 1.0, true).StartsWith("Shown restructure: 0 units moved, 0 new, 0 gone, 1.0 ms (packed afresh"), "RULE restructure line: 'Shown restructure: <n> units moved, <ms> ms'");
     }
 
     public const Combined AllOn = R8Tests.R8 | Combined.Weapons;

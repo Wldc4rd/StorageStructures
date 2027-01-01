@@ -111,6 +111,29 @@ namespace StorageStructures.Logic
             for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) q[i * 4 + j] = a[i * 3] * m[j] + a[i * 3 + 1] * m[4 + j] + a[i * 3 + 2] * m[8 + j];
             return q;
         }
+        // Two like weapons laid across each other (long axes 30 to 150 degrees apart, the shorter at least three quarters of the longer) have no one frame to be
+        // squared up to: turned by the axes of one, that one lies level and the other slants. `size` = each part's mesh box, `m` its matrix.
+        public static bool Crossed(System.Collections.Generic.IReadOnlyList<float[]> m, System.Collections.Generic.IReadOnlyList<float[]> size)
+        {
+            float l0 = 0f, l1 = 0f; float[] d0 = null, d1 = null;   // the two longest parts
+            for (int k = 0; k < m.Count; k++)
+            {
+                var p = From(m[k]); float a = Math.Abs(size[k][0] * p.Sx), b = Math.Abs(size[k][1] * p.Sy), c = Math.Abs(size[k][2] * p.Sz), l = Math.Max(a, Math.Max(b, c));
+                var d = l == a ? new[] { p.R00, p.R10, p.R20 } : l == b ? new[] { p.R01, p.R11, p.R21 } : new[] { p.R02, p.R12, p.R22 };
+                if (l > l0) { l1 = l0; d1 = d0; l0 = l; d0 = d; } else if (l > l1) { l1 = l; d1 = d; }
+            }
+            return d1 != null && l1 >= 0.75f * l0 && Math.Abs(d0[0] * d1[0] + d0[1] * d1[1] + d0[2] * d1[2]) < 0.866f;
+        }
+
+        // The turn (3 x 3, rows; quarter turns only) that brings the root axis nearest to `v` onto +z: a crossbow's stock runs along its look's z, the bow at +z.
+        public static float[] ToFront(float[] v)
+        {
+            float x = Math.Abs(v[0]), y = Math.Abs(v[1]), z = Math.Abs(v[2]);
+            if (z >= x && z >= y) return v[2] >= 0f ? new[] { 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f } : new[] { -1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, -1f };
+            if (x >= y) { float s = v[0] >= 0f ? 1f : -1f; return new[] { 0f, 0f, -s, 0f, 1f, 0f, s, 0f, 0f }; }
+            { float s = v[1] >= 0f ? 1f : -1f; return new[] { 1f, 0f, 0f, 0f, 0f, -s, 0f, s, 0f }; }
+        }
+
         public const float TighterBy = 0.93f;   // the squared frame is taken only when its box is at least 7 % smaller by volume
         public static bool Tighter(float x, float y, float z, float sx, float sy, float sz) => sx * sy * sz < TighterBy * x * y * z;
 

@@ -31,7 +31,7 @@ namespace StorageStructures.Display
                 {
                     if (extra.Contains(m.Key)) continue;
                     string cab = CabinetFor(m, sid, cabinetOf, storeUnits, storeOf);
-                    L.Add(new PackKind { Key = m.Key, Prefab = m.Prefab, SectionId = sid, Cabinet = cab, Variant = m.ShownVariant, Stacks = m.Stacks, Fullness = m.Fullness, HasModel = m.HasModel, Units = m.Total });
+                    L.Add(new PackKind { Key = m.Key, Prefab = m.Prefab, SectionId = sid, Cabinet = cab, Variant = m.ShownVariant, Stacks = m.Stacks, Fullness = m.Fullness, HasModel = m.HasModel, Units = m.Total, Type = m.Type });
                 }
             }
             return L;
@@ -60,17 +60,25 @@ namespace StorageStructures.Display
         public static List<PackKind> WornRoutes(List<PackKind> kinds, DisplayIndex idx, Func<string, (float x, float y, float z)?> sizeOf, bool units)
         {
             if (kinds == null || sizeOf == null || idx == null) return kinds;
-            var types = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var se in idx.Sections) foreach (var m in se.Models) types[m.Key] = m.Type;
+            var types = new Dictionary<string, (string type, string skill)>(StringComparer.Ordinal);
+            foreach (var se in idx.Sections) foreach (var m in se.Models) types[m.Key] = (m.Type, m.Skill);
             foreach (var k in kinds)
             {
                 if (!k.HasModel || !types.TryGetValue(k.Key, out var type)) continue;
-                var cls = WornUnits.ClassOf(type, k.SectionId, k.Prefab);
+                var cls = WornUnits.ClassOf(type.type, k.SectionId, k.Prefab, type.skill);
                 if (cls == WornClass.None) continue;
                 var s = sizeOf(k.Prefab);
                 if (s == null) continue;
                 k.Worn = true; k.Cabinet = units ? WornUnits.Pick(cls, s.Value.x, s.Value.y, s.Value.z) : null;
             }
+            return kinds;
+        }
+
+        // A kind whose model would be drawn magenta (`broken`) takes a plain shelf, where the presenter draws it as a small crate with its picture. Scrolls and
+        // maps are drawn as rolls, never by their own model: they keep their rack.
+        public static List<PackKind> BrokenRoutes(List<PackKind> kinds, Func<string, bool> broken)
+        {
+            if (kinds != null && broken != null) foreach (var k in kinds) if (k.HasModel && !CombinedKinds.IsScroll(k.SectionId, k.Prefab) && broken(k.Prefab)) { k.Cabinet = null; k.Worn = true; }
             return kinds;
         }
 

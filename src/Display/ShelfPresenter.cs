@@ -48,9 +48,14 @@ namespace StorageStructures.Display
         SectionGrid grid;
         Transform unitsRoot;
         readonly Dictionary<string, Transform> unitRoots = new Dictionary<string, Transform>(StringComparer.Ordinal);
-        readonly ResortClock clock = new ResortClock();
+        ResortClock clock = new ResortClock();
+        // Round 23: what every building was last drawn with, while this player is in this world (PlanMemory: this process's memory only). Keyed by the building's own
+        // id in the world (ZDO.m_uid), read at Start: the game keeps it as long as the building stands, whoever owns it and however often it unloads.
+        public static readonly PlanMemory<ZDOID> Kept = new PlanMemory<ZDOID>();
+        ZDOID id;
+        bool drew;                                       // this presenter has drawn goods: from then on its own plan is the plan before
         // The holding place (HoldingSite, HoldingPile; pure): what came in since the last sort, the heap being worked out, and the one drawn.
-        readonly UnsortedStock stock = new UnsortedStock();
+        UnsortedStock stock = new UnsortedStock();
         UnsortedMode shownMode;
         Transform holdRoot;
         HoldingSite holdSite;
@@ -93,6 +98,7 @@ namespace StorageStructures.Display
                 index = IndexBinding.For(container);
                 def = Settings.Def(Warehouse.SizeOf(container));
                 if (index == null || def == null || !ShownPart.TryGet(def.Size, out runs)) { enabled = false; return; }
+                id = Warehouse.Zdo(container)?.m_uid ?? ZDOID.None;
                 root = new GameObject(RootName);
                 root.transform.SetParent(transform, false);
                 bayRoots = new Transform[runs.Bays.Count];
@@ -123,6 +129,7 @@ namespace StorageStructures.Display
         void Fail(Exception e)
         {
             failed = true;
+            if (!id.IsNone()) Kept.Forget(id);   // whatever failed is not handed to the next drawing
             enabled = false;
             if (root) root.SetActive(false);
             Plugin.Log.LogError($"Shown contents: presenter on {container?.m_name} failed and is off for this building ({e.GetType().Name}: {e.Message}); storage is unaffected.");
@@ -211,7 +218,11 @@ namespace StorageStructures.Display
             looseAt.Clear();
             if (sections && site != null) foreach (var se in idx.Sections) foreach (var m in se.Models) looseAt[m.Key] = (se.Section.Id, SectionPlanBuild.PlaceOf(m, se.Section.Id, lookup, store, storeOf));
             var waiting = new List<(ModelEntry m, int stacks)>();
+            // The first drawing of goods after the building loaded: the plan it was left with is the plan before this one (KeptPlan.TakeOver).
+            var left = sections && !drew && whole.Stacks > 0 && !id.IsNone() ? Kept.Of(ZNet.instance, id) : null;
+            bool goesOn = left != null && left.TakeOver(key, mapVersion, Goods.Of(whole), whole.Revision, ref stock, ref clock);
             bool sortNow = shownSections == null || !sameSettings || stock.None;
+            if (goesOn) sortNow = stock.None;
             if (sections && !sortNow)
             {
                 stock.Lower(idx);
@@ -228,8 +239,9 @@ namespace StorageStructures.Display
             if (sections != sectionsOn)
             {
                 // The mode flipped: clear whichever drawing the other mode left (the bays' roots or the units' roots) and plan afresh.
+                shown = SectionMode.ShownBefore(sections, sectionsOn, shown);
                 sectionsOn = sections;
-                if (sections) { foreach (var br in bayRoots) for (int i = br.childCount - 1; i >= 0; i--) Destroy(br.GetChild(i).gameObject); shown = null; }
+                if (sections) { foreach (var br in bayRoots) for (int i = br.childCount - 1; i >= 0; i--) Destroy(br.GetChild(i).gameObject); }
                 else { ClearUnits(); shownSections = null; }
             }
             var changed = sections ? new List<int>() : UnitPlanner.ChangedBays(shown, plan);
@@ -247,7 +259,7 @@ namespace StorageStructures.Display
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int made = 0;
             int unitsDrawn = 0;
-            if (sections) made += Sections_(idx, plan, lookup, mps, boxedSig, sortNow, ref changed, out unitsDrawn);
+            if (sections) made += Sections_(idx, plan, left?.Plan ?? shownSections, lookup, mps, boxedSig, sortNow, ref changed, out unitsDrawn);
             else foreach (int b in changed) made += RebuildBay(b, plan.Bays[b]);
             ItemLook.SizeTail();   // real-r4 step 6: the size log says how many kinds it left out
             ItemLook.EmissionTail();   // dev only: how many kinds carry an emissive material
@@ -268,6 +280,11 @@ namespace StorageStructures.Display
             shownRevision = idx.Revision;
             shownKey = key;
             shownMap = mapVersion;
+            var movedSince = left != null && Plugin.DevCommandsOn ? SectionPlan.Moves(left.Plan, shownSections) : default;   // before the kept plan is written over
+            // Remembered as drawn now. An empty first drawing (contents not read yet) does not take the place of what is remembered; the older display forgets it.
+            if (whole.Stacks > 0) drew = true;
+            if (!id.IsNone()) { if (!sections) Kept.Forget(id); else if (drew) Kept.Keep(ZNet.instance, id, shownSections, stock, clock, key, mapVersion, Goods.Of(whole), whole.Revision); }
+            if (Plugin.DevCommandsOn && left != null) Plugin.Log.LogInfo($"Shown contents: {container.m_name} drawn over the layout it was left with, {RestructureRule.Counts(movedSince)}.");
             // perf-r1: nothing rebuilt (a count moved inside a fill step) = the same objects as last time: no recount, no log line.
             if (!ShownRules.Recount(changed.Count, roofsMoved)) return;
             Count();
@@ -284,8 +301,9 @@ namespace StorageStructures.Display
         // the previous plan is PATCHED (a new kind or an overflow shows on a free generic shelf cell at once, no unit moves). Then the
         // units whose place or contents moved are rebuilt and the places that lost their unit are emptied (SectionPlan.ChangedUnits);
         // a flip of a drawing switch (boxedSig) redraws every unit once, as the bays do. Returns renderers made; `changed` gets one
-        // entry per unit redrawn so the recount rule (changed bays > 0) runs as before.
-        int Sections_(DisplayIndex idx, UnitPlan bayPlan, Func<ModelEntry, string, string> lookup, int mps, int boxedSig, bool sortNow, ref List<int> changed, out int unitsDrawn)
+        // entry per unit redrawn so the recount rule (changed bays > 0) runs as before. `before` = the plan built on: the one drawn now, or on a first drawing the
+        // one remembered (Kept). What is redrawn is told by what IS drawn (shownSections), so a first drawing draws every unit.
+        int Sections_(DisplayIndex idx, UnitPlan bayPlan, SectionPlan before, Func<ModelEntry, string, string> lookup, int mps, int boxedSig, bool sortNow, ref List<int> changed, out int unitsDrawn)
         {
             if (grid == null) grid = SectionGrid.Build(runs.All, def.W, def.H);
             if (!unitsRoot) { unitsRoot = new GameObject("units").transform; unitsRoot.SetParent(root.transform, false); }
@@ -297,18 +315,20 @@ namespace StorageStructures.Display
             // Worn things at worn size: first with their own units, then (a building too crowded for them) as crates with their picture.
             var kindsWorn = SectionPlanBuild.WornRoutes(SectionPlanBuild.Kinds(idx, lookup, bayPlan, storeUnits, storeOf), idx, ItemLook.WornSize, true);
             SectionPlanBuild.WornRoutes(kinds, idx, ItemLook.WornSize, false);
+            foreach (var ks in new[] { kinds, kindsPlain, kindsWorn }) SectionPlanBuild.BrokenRoutes(ks, ItemLook.IsBroken);
             // The plan as it stands with the new goods put to wait; the timer looks at it and may ask for a packing over it.
-            SectionPlan next = shownSections == null || sortNow ? null : RestructureRule.Patch(shownSections, shownSections.Variant == 0 ? kindsWorn : shownSections.Variant == 2 ? kindsPlain ?? kinds : kinds, mps, CapFor(container, mps));
+            SectionPlan next = before == null || sortNow ? null : RestructureRule.Patch(before, before.Variant == 0 ? kindsWorn : before.Variant == 2 ? kindsPlain ?? kinds : kinds, mps, CapFor(container, mps));
+            if (shownSections == null && next != null) before = next;   // over a remembered plan: a due sort builds on it with the goods put to wait, as a player on the spot would have had it
             bool looked = next != null && clock.Look(WorldTime, ResortMinutes, idx.Revision);
             bool repacked = next == null || clock.Sort(WorldTime, ResortMinutes, idx.Revision, next);
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (repacked)
             {
-                next = SectionPlanBuild.Guarded(grid, kindsWorn, kinds, kindsPlain, mps, CapFor(container, mps), shownSections);
+                next = SectionPlanBuild.Guarded(grid, kindsWorn, kinds, kindsPlain, mps, CapFor(container, mps), before);
                 clock.Done(WorldTime, idx.Revision); stock.Sorted(idx);
-                int moved = SectionPlan.UnitsMoved(shownSections, next);
+                var moved = SectionPlan.Moves(shownSections, next);
                 double pms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                if (Plugin.DevCommandsOn && shownSections != null && (moved > 0 || next.Fresh)) Plugin.Log.LogInfo(RestructureRule.Line(moved, pms, next.Fresh));
+                if (Plugin.DevCommandsOn && shownSections != null && (moved != (0, 0, 0) || next.Fresh)) Plugin.Log.LogInfo(RestructureRule.Line(moved, pms, next.Fresh));
             }
             if (looked && !repacked) stock.Sorted(idx);   // nothing waited: what came in found its own place
             var (draw, clear) = SectionPlan.ChangedUnits(shownSections, next);
@@ -317,10 +337,45 @@ namespace StorageStructures.Display
             foreach (var k in clear) if (unitRoots.TryGetValue(k, out var r)) { Destroy(r.gameObject); unitRoots.Remove(k); }
             var byKey = next.Units.ToDictionary(u => u.PlaceKey, u => u, StringComparer.Ordinal);
             foreach (var k in draw) if (byKey.TryGetValue(k, out var u)) made += RebuildUnit(u);
+            Carcasses(next);
             unitsDrawn = draw.Count;
             for (int i = 0; i < draw.Count + clear.Count; i++) changed.Add(i);
             shownSections = next;
             return made;
+        }
+
+        // The carcass round the units of each cabinet (CabinetRuns, pure): drawn again only where a unit came, went or fell empty; goods alone change nothing.
+        readonly Dictionary<string, Transform> cabRoots = new Dictionary<string, Transform>(StringComparer.Ordinal);
+        readonly Dictionary<string, int> cabDrawn = new Dictionary<string, int>(StringComparer.Ordinal);
+        void Carcasses(SectionPlan plan)
+        {
+            var (draw, clear) = CabinetRuns.Changed(cabDrawn, CabinetRuns.Of(plan));
+            foreach (var k in clear.Concat(draw.Select(c => c.Key)).ToList()) { if (cabRoots.TryGetValue(k, out var r) && r) Destroy(r.gameObject); cabRoots.Remove(k); cabDrawn.Remove(k); }
+            foreach (var c in draw)
+            {
+                var r = new GameObject("cabinet_" + c.Key).transform; r.SetParent(unitsRoot, false);
+                var parts = CabinetRuns.Parts(c, plan.Grid, Layout.StyleOf(def.Size));
+                for (int i = 0; i < parts.Count; i++) if (parts[i].Name != RingBed.Felt) { int had = r.childCount; StorageStructures.Models.PlacePart(r, i, parts[i]); if (CabinetRuns.IsFront(parts[i])) for (int k = had; k < r.childCount; k++) Still(r.GetChild(k)); }
+                FeltBed(r, parts.FindAll(p => p.Name == RingBed.Felt));   // the doors' lines and handles: one plain cube each, one shared near-black material
+                cabRoots[c.Key] = r; cabDrawn[c.Key] = c.Signature;
+            }
+        }
+
+        // A cupboard's front stands still: the building shader moves a surface by its _RippleDistance, over the doors' lines. One copy of each material, shared by all fronts.
+        static readonly Dictionary<Material, Material> still = new Dictionary<Material, Material>();
+        static void Still(Transform part)
+        {
+            foreach (var mr in part.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var ms = mr.sharedMaterials;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    if (!ms[i] || !ms[i].HasProperty("_RippleDistance")) continue;
+                    if (!still.TryGetValue(ms[i], out var s) || !s) { still[ms[i]] = s = new Material(ms[i]) { name = ms[i].name + "_still" }; s.SetFloat("_RippleDistance", 0f); }
+                    ms[i] = s;
+                }
+                mr.sharedMaterials = ms;
+            }
         }
 
         // What each kind's place is once sorted (its section, its unit's place), for the size it lies at while it waits.
@@ -424,6 +479,8 @@ namespace StorageStructures.Display
             Hold(null, new List<(ModelEntry m, int stacks)>());
             foreach (var kv in unitRoots) if (kv.Value) Destroy(kv.Value.gameObject);
             unitRoots.Clear();
+            foreach (var kv in cabRoots) if (kv.Value) Destroy(kv.Value.gameObject);
+            cabRoots.Clear(); cabDrawn.Clear();
         }
 
         // One placed unit: its root (made or emptied), then each bay of its unit run drawn by DrawBay with the unit run's own places.
@@ -705,7 +762,12 @@ namespace StorageStructures.Display
         static int FeltBed(Transform parent, List<PartBox> boxes)
         {
             if (!clothRead) { try { ReadCloth(); } catch (Exception e) { clothMat = null; Plugin.Log.LogInfo($"Shown contents: felt unavailable ({e.GetType().Name}); planks used."); } }
-            if (!feltMat && clothMat) feltMat = BakedCloth(clothMat, "sstruct_felt", RingBed.FeltR, RingBed.FeltG, RingBed.FeltB);
+            if (!feltMat && clothMat)
+            {
+                feltMat = BakedCloth(clothMat, "sstruct_felt", RingBed.FeltR, RingBed.FeltG, RingBed.FeltB);
+                // It stands still, as a door's front does (Still): it is a copy of the building material and kept that one's _RippleDistance, which may move a line's ends by more than the 8 mm it stands proud.
+                if (feltMat.HasProperty("_RippleDistance")) feltMat.SetFloat("_RippleDistance", 0f);
+            }
             int i = 1000;
             foreach (var q in boxes)
             {
@@ -865,22 +927,26 @@ namespace StorageStructures.Display
             else if (shown != null) foreach (var b in shown.Bays) foreach (var c in b.Cells) Models += c.Models;
             foreach (var t in bayRoots) if (t) { var f = t.Find("furniture"); if (f) FurnitureParts += f.childCount; }
             foreach (var kv in unitRoots) if (kv.Value) for (int i = 0; i < kv.Value.childCount; i++) { var f = kv.Value.GetChild(i).Find("furniture"); if (f) FurnitureParts += f.childCount; }
+            foreach (var kv in cabRoots) if (kv.Value) FurnitureParts += kv.Value.childCount;
         }
 
         // True when a roof was put up or taken down this pass.
         bool Roofs(UnitPlan plan)
         {
-            bool usedL = sectionsOn && shownSections != null ? shownSections.OutsideUsed(-1) : plan.OutsideUsed(-1);
-            bool usedR = sectionsOn && shownSections != null ? shownSections.OutsideUsed(1) : plan.OutsideUsed(1);
-            bool left = Roof(ref roofLeft, runs.RoofLeft, usedL, "lean_roof_left");
-            bool right = Roof(ref roofRight, runs.RoofRight, usedR, "lean_roof_right");
+            bool sec = sectionsOn && shownSections != null;
+            var l = sec ? CabinetRuns.Roof(runs.RoofLeft, shownSections, -1) : plan.OutsideUsed(-1) ? runs.RoofLeft : (PartBox?)null;
+            var r = sec ? CabinetRuns.Roof(runs.RoofRight, shownSections, 1) : plan.OutsideUsed(1) ? runs.RoofRight : (PartBox?)null;
+            bool left = Roof(ref roofLeft, ref roofLeftAt, l, "lean_roof_left");
+            bool right = Roof(ref roofRight, ref roofRightAt, r, "lean_roof_right");
             return left || right;
         }
 
-        bool Roof(ref GameObject go, PartBox box, bool want, string name)
+        (float at, float len) roofLeftAt, roofRightAt;   // where each roof stands and how long it is: another length is another roof
+        bool Roof(ref GameObject go, ref (float at, float len) drawn, PartBox? want, string name)
         {
-            if (want == (go != null)) return false;
-            if (!want) { Destroy(go); go = null; return true; }
+            if (want == null ? go == null : go != null && drawn == (want.Value.Cz, want.Value.Sx)) return false;
+            if (go) Destroy(go); go = null; if (want == null) return true;
+            var box = want.Value; drawn = (box.Cz, box.Sx);
             go = new GameObject(name);
             go.transform.SetParent(root.transform, false);
             StorageStructures.Models.PlacePart(go.transform, 0, box);
@@ -1034,10 +1100,60 @@ namespace StorageStructures.Display
                 at.transform.localRotation = ax ? Quaternion.Euler(q.Tilt, 0f, 0f) : Quaternion.Euler(0f, 0f, q.Tilt);
                 var inner = new GameObject("i");
                 inner.transform.SetParent(at.transform, false);
-                inner.transform.localPosition = new Vector3(0f, (q.Sy - drawn[k].y) / 2f, 0f);
+                inner.transform.localPosition = new Vector3(0f, (q.Sy - drawn[k].y) / 2f, 0f) + look.Off(new Vector3(q.Sx, q.Sy, q.Sz), faceYaw + q.Yaw, place);
                 made += look.Build(inner.transform, new Vector3(q.Sx, q.Sy, q.Sz), faceYaw + q.Yaw, variant, place);
             }
             return made;
+        }
+
+        // The two arms a thing on a long wall lies on (WornUnits.Arms, pure), in the thing's own frame: `at` stands at the middle of its box.
+        static void LongArms(Transform at, ItemLook look, CopyBox q, float sy, float faceYaw, string place)
+        {
+            bool ax = CabinetArrange.RunAlongX(faceYaw); var box = new Vector3(ax ? q.Sx : q.Sz, q.Sy, ax ? q.Sz : q.Sx); var g = look.GripOnWall(box, place);
+            var frame = new GameObject("arms").transform; frame.SetParent(at, false); frame.localRotation = Quaternion.Euler(0f, faceYaw, 0f);
+            var arms = WornUnits.Arms(box.x, box.y, box.z, g?.x, g?.y, look.Skill == "Bows" ? WornUnits.BowHold : look.Level ? WornUnits.StockHold : 0f, -sy / 2f - q.Cy);
+            for (int i = 0; i < arms.Count; i++) StorageStructures.Models.PlacePart(frame, i, arms[i]);
+        }
+
+        // The copies of a kind on its ROUND STAND (StandTop, pure): side by side on its top, about its middle; `boxes` = the arrangement's own, for each copy's size and turn. A long thing
+        // (an arrow) is stuck into it, longest axis up, as the arrangement has it, lower where its foot would not reach the stand. `sy` = the cell's height. Returns renderers made.
+        static int OnStand(Transform cell, ItemLook look, List<CopyBox> boxes, bool sticks, StandAt st, float sy, float faceYaw, int variant, string place, uint seed)
+        {
+            if (boxes.Count == 0) return 0;
+            bool ax = CabinetArrange.RunAlongX(faceYaw); float crown = -sy / 2f + st.H; int made = 0;
+            foreach (Transform part in cell) Still(part);   // the log (all that is in the cell yet): the building shader moves its surface by up to 5 cm, and not what stands on it
+            if (sticks && StandTop.IsLong(look.B.size.x, look.B.size.y, look.B.size.z))
+            {
+                for (int k = 0; k < boxes.Count; k++)
+                {
+                    var q = boxes[k]; var size = new Vector3(q.Sx, q.Sy, q.Sz); var at = new GameObject("c" + k);
+                    at.transform.SetParent(cell, false);
+                    at.transform.localPosition = new Vector3(q.Cx, q.Cy + StandTop.Lower(q.Cy + q.Sy / 2f, look.DrawnHung(size, faceYaw + q.Yaw, place), crown), q.Cz);
+                    if (q.Tilt != 0f) at.transform.localRotation = ax ? Quaternion.Euler(q.Tilt, 0f, 0f) : Quaternion.Euler(0f, 0f, q.Tilt);
+                    made += look.Build(at.transform, size, faceYaw + q.Yaw, variant, place, true);
+                }
+                return made;
+            }
+            float round = 0f; foreach (var q in boxes) round = Mathf.Max(round, look.Round(new Vector3(q.Sx, q.Sy, q.Sz), faceYaw + q.Yaw, place));
+            var on = StandTop.On(boxes.Count, round, st, seed);
+            for (int k = 0; k < on.Count; k++)
+            {
+                var q = boxes[k]; var size = new Vector3(q.Sx, q.Sy, q.Sz); float a = st.A + on[k].a, c = st.C + on[k].c, top = crown - StandTop.Fall(st, on[k].a, on[k].c);
+                var at = new GameObject("c" + k);
+                at.transform.SetParent(cell, false);
+                at.transform.localPosition = new Vector3(ax ? a : c, top - StandTop.Sunk + q.Sy / 2f, ax ? c : a) + look.Off(size, faceYaw + q.Yaw, place);
+                made += look.Build(at.transform, size, faceYaw + q.Yaw, variant, place);
+            }
+            return made;
+        }
+
+        // A small closed crate on the place's floor with the kind's inventory picture on its front.
+        static int PictureCrate(Transform cell, string prefab, int variant, Vector3 box, float yaw)
+        {
+            bool ax = CabinetArrange.RunAlongX(yaw);
+            var cp = SizeCap.BoxParts(box.x, box.y, box.z, ax);
+            for (int i = 0; i < cp.Count; i++) StorageStructures.Models.PlacePart(cell, i, cp[i]);
+            return Card(cell, prefab, variant, SizeCap.CardBox(box.x, box.y, box.z, ax, yaw));
         }
 
         // One bay's furniture and cells under `br`: the unit type's parts for bay `bayInRun` of `run` (UnitTypes.BayParts), then every
@@ -1078,11 +1194,13 @@ namespace StorageStructures.Display
                     for (int i = 0; i < rolled.Count; i++) made += Roll(cell.transform, i, rolled[i]);
                     continue;
                 }
+                // A kind that would be drawn magenta: a small closed crate with its picture, whatever unit the place belongs to.
+                if (type.Arrange != CabinetArrange.Scroll && ItemLook.IsBroken(c.Prefab)) { made += PictureCrate(cell.transform, c.Prefab, c.Variant, box, p.Yaw); continue; }
                 // Worn things at worn size (WornUnits, pure): every copy in a box of its own full size, so it is drawn at scale 1.
                 if (type.Arrange == WornUnits.AWorn)
                 {
                     var wl = ItemLook.GetWorn(c.Prefab) ?? look; var ws0 = wl.B.size * wl.MostScale(type.Id + " cell");
-                    var worn = WornUnits.Copies(type.Id, n, ws0.x, ws0.y, ws0.z, p.Sx, p.Sy, p.Sz, p.Yaw, ScrollRack.Seed(c.Prefab, b, c.Cell));
+                    var worn = WornUnits.Copies(type.Id, n, ws0.x, ws0.y, ws0.z, p.Sx, p.Sy, p.Sz, p.Yaw, ScrollRack.Seed(c.Prefab, b, c.Cell), wl.Level);
                     int stand = 0;
                     for (int k = 0; k < worn.Count; k++)
                     {
@@ -1106,6 +1224,7 @@ namespace StorageStructures.Display
                         at.transform.SetParent(cell.transform, false);
                         at.transform.localPosition = new Vector3(q.Cx, q.Cy, q.Cz);
                         made += wl.Build(at.transform, new Vector3(q.Sx, q.Sy, q.Sz), p.Yaw + q.Yaw, c.Variant, type.Id + " cell", worn[k].Hang, worn[k].Face, worn[k].Edge);
+                        if (WornUnits.IsLongWall(type.Id)) LongArms(at.transform, wl, q, p.Sy, p.Yaw, type.Id + " cell");
                     }
                     continue;
                 }
@@ -1113,7 +1232,7 @@ namespace StorageStructures.Display
                 // crate with its picture; never shrunk.
                 if (sectionsOn && type.Arrange == null && WornUnits.ClassOf(look.ItemType, c.Sec, c.Prefab) != WornClass.None)
                 {
-                    var wl = ItemLook.GetWorn(c.Prefab) ?? look; var lb = wl.B.size * wl.MostScale(null); var st0 = WornUnits.StoodSize(lb.x, lb.y, lb.z);
+                    var wl = (look.ItemType == "Helmet" ? ItemLook.GetSet(c.Prefab) : null) ?? ItemLook.GetWorn(c.Prefab) ?? look; var lb = wl.B.size * wl.MostScale(null); var st0 = WornUnits.StoodSize(lb.x, lb.y, lb.z);
                     bool ax1 = CabinetArrange.RunAlongX(p.Yaw);
                     if (WornUnits.IsRing(c.Prefab))
                     {
@@ -1122,12 +1241,7 @@ namespace StorageStructures.Display
                         made += wl.Build(ring.transform, ax1 ? rb : new Vector3(rb.z, rb.y, rb.x), p.Yaw, c.Variant, WornUnits.TrinketBoard + " cell");
                     }
                     else if (st0.a <= (ax1 ? box.x : box.z) && st0.c <= (ax1 ? box.z : box.x) && st0.u <= box.y) made += wl.Build(cell.transform, box, p.Yaw, c.Variant, WornUnits.TrinketBoard + " cell");
-                    else
-                    {
-                        var cp = SizeCap.BoxParts(box.x, box.y, box.z, ax1);
-                        for (int i = 0; i < cp.Count; i++) StorageStructures.Models.PlacePart(cell.transform, i, cp[i]);
-                        made += Card(cell.transform, c.Prefab, c.Variant, SizeCap.CardBox(box.x, box.y, box.z, ax1, p.Yaw));
-                    }
+                    else made += PictureCrate(cell.transform, c.Prefab, c.Variant, box, p.Yaw);
                     continue;
                 }
                 // Gems in a tray, or waiting on a plain shelf: a small heap of them at their own size, as in the jeweller's casket.
@@ -1165,6 +1279,7 @@ namespace StorageStructures.Display
                     var ves = FamilyShelf.Vessel(type.Arrange, fb.x, fb.y, fb.z, p.Yaw, seed);
                     for (int i = 0; i < ves.Count; i++) StorageStructures.Models.PlacePart(cell.transform, i, ves[i]);
                     var fam = FamilyShelf.Copies(type.Arrange, n, fb.x, fb.y, fb.z, p.Yaw, seed);
+                    if (FamilyShelf.StandIn(type.Arrange, fb.x, fb.y, fb.z, p.Yaw, seed, out var tub)) { made += OnStand(cell.transform, look, fam, type.Arrange == FamilyShelf.Quiver, tub, fb.y, p.Yaw, c.Variant, type.Id + " cell", seed); continue; }
                     if (!FamilyShelf.Hung(type.Arrange)) { made += SetDown(cell.transform, look, fam, p.Yaw, c.Variant, type.Id + " cell", FamilyShelf.SurfaceOf(type.Arrange, fb.x, fb.y, fb.z, p.Yaw, seed)); continue; }
                     for (int k = 0; k < fam.Count; k++)
                     {
@@ -1261,6 +1376,7 @@ namespace StorageStructures.Display
                     for (int i = 0; i < ves.Count; i++) StorageStructures.Models.PlacePart(cell.transform, i, ves[i]);
                     if (StoreUnits.PileIn(type.Id, fb.x, fb.y, fb.z, p.Yaw, seed, out var pr, n)) { made += Pile(cell.transform, look, n, p.Yaw, c.Variant, type.Id + " cell", pr, seed); continue; }
                     var sc = StoreUnits.Copies(type.Id, c.Prefab, n, fb.x, fb.y, fb.z, p.Yaw, seed);
+                    if (StoreUnits.StandIn(type.Id, c.Prefab, fb.x, fb.y, fb.z, p.Yaw, seed, out var log)) { made += OnStand(cell.transform, look, sc, type.Id == StoreUnits.Fletcher, log, fb.y, p.Yaw, c.Variant, type.Id + " cell", seed); continue; }
                     bool hangs = StoreUnits.Hangs(type.Id, c.Prefab), faces = StoreUnits.Faces(type.Id);
                     // A trophy on its plaque: as it hangs on a wall, face to the room (the box's long sides are the wall's, whichever way the wall runs).
                     var hung = faces ? ItemLook.GetHung(c.Prefab) : null;

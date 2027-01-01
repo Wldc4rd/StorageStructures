@@ -60,6 +60,13 @@ namespace StorageStructures.Display
             return w;
         }
 
+        // The player left the world (logout, disconnect, quit: the game's ZNet object goes and its instance is null): no remembered layout outlives it.
+        [HarmonyPatch(typeof(ZNet), "OnDestroy")]
+        static class ForgetOnLeave
+        {
+            static void Postfix() => ShelfPresenter.Kept.Clear();
+        }
+
         [HarmonyPatch(typeof(Container), "Awake")]
         static class BindOnAwake
         {

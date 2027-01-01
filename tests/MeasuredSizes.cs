@@ -52,7 +52,7 @@ static class MeasuredSizes
         "PT_MireWard|1.020|0.190|1.131", "PT_MirrorTotem|0.357|0.741|0.304", "PT_ReflectionVisage|0.506|0.137|0.160", "PT_Ring_Fire|0.160|0.077|0.160",
         "PT_Ring_Frost|0.160|0.100|0.159", "PT_Ring_Lightning|0.160|0.094|0.159", "PT_Ring_Physical|0.160|0.094|0.160", "PT_SeekerWard|0.738|0.538|1.050",
         "PT_SiegeHammer|0.274|0.132|0.471", "PT_StaffCinder|0.427|0.251|2.044", "PT_StaffFrostboneCall|1.429|0.301|1.429", "PT_StaffKindling|0.427|0.251|2.044",
-        "PT_StaffWarboneCall|1.429|0.301|1.429", "PT_Unique_RingFirstSwarm|0.160|0.094|0.160", "PT_Unique_RingLastWatch|0.160|0.093|0.160",
+        "PT_StaffWarboneCall|0.310|0.300|1.380", "PT_Unique_RingFirstSwarm|0.160|0.094|0.160", "PT_Unique_RingLastWatch|0.160|0.093|0.160",
         "PickaxeDualMinerIron_DO|0.615|0.060|0.581", "PineCone|0.395|0.643|0.395", "PlainsDualMaces|0.687|0.363|0.783", "PlainsToken_RtD|0.232|0.091|0.236", "PlantSeedMountain_RtD|0.146|0.274|0.163",
         "PoV_TreasureMap_BlackForest|0.540|0.072|0.098", "PoV_TreasureMap_Meadows|0.540|0.072|0.098", "PoV_TreasureMap_Mountain|0.540|0.072|0.098",
         "PoV_TreasureMap_Plains|0.540|0.072|0.098", "PoV_TreasureMap_Swamp|0.540|0.072|0.098", "QueenBee|0.232|0.247|0.831", "ShieldSilver|0.722|0.221|0.779",

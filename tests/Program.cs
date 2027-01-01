@@ -17,6 +17,11 @@ static class Program
 
     static int Main()
     {
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "pack") > 0) { R22Tests.Run(Check); R24Tests.Run(Check); R26Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // the packer's rounds
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r28") > 0) { R28Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 28 alone, for its mutants
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r27") > 0) { R27Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 27 alone, for its mutants
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r26") > 0) { R26Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 26 alone, for its mutants
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r24") > 0) { R24Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 24 alone, for its mutants
         var table = SectionTable.Default();
         var idx = new DisplayIndex(table);
         var items = new List<ItemFacts>();
@@ -161,6 +166,14 @@ static class Program
         R17Tests.Run(Check);           // round 17: sizes per sort of trinket, the table by the shelves' size rule, one gem brings the table, ember cubbies
         R18Tests.Run(Check);           // round 18: served dishes 20 cm at most by every way a thing is drawn, the late Ctrl, the delete box
         R19Tests.Run(Check);           // round 19: SeneaL UI's chest preview skips our buildings
+        R20Tests.Run(Check);           // round 20: one end up a kind, no magenta copy, closed level cabinets, one sized cabinet a family
+        R21Tests.Run(Check);           // round 21: the head by four witnesses, one family in one place, doors, no gap, the older drawing back, fewer boards
+        R23Tests.Run(Check);           // round 23: the plan a building was left with is remembered in memory and handed back
+        R22Tests.Run(Check);           // round 22: a blade typed as a shield, crossbows alike, a family stays indoors, whole door fronts
+        R24Tests.Run(Check);           // round 24: a batch of new kinds does not rearrange the room; whole door lines
+        R26Tests.Run(Check);           // round 26: goods on their stands, effect sheets, nothing outside while there is room inside, like beside like
+        R27Tests.Run(Check);           // round 27: the stump's real top, a sort after goods leave, no doors over bare stone, arms under a long thing
+        R28Tests.Run(Check);           // round 28: the shed that drew nothing: a way to pack that leaves a family without a place
         LabelTests.Run(Check);         // real-r3 step 1: the stuck crosshair label (eye inside a box, behind the view, empty when nothing)
         RealTests3.Run(Check);         // real-r2 step 4: bunch kinds' bulk in produce crates; off = round 1; never worse; label
         System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");

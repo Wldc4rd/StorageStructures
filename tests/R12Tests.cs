@@ -371,7 +371,7 @@ static class R12Tests
         var sz = UnitTests.Sizes[2]; var pool = Pool();
         foreach (var (name, stock) in new[] { ("Loose", R7Tests.Loose()), ("Loose + Storehouse stock", R7Tests.Loose().Concat(StorehouseStock()).ToList()), ("crowded: Loose + Storehouse stock + Mixed 900", R7Tests.Loose().Concat(StorehouseStock()).Concat(UnitTests.Mixed(900)).ToList()) })
         {
-            int worst = 0, fresh = 0, trials = 0, worseShown = 0; string first = null;
+            int worst = 0, fresh = 0, trials = 0, worseShown = 0, lifted = 0; string first = null;
             var p0 = Plan(stock, null);
             for (int t = 0; t < 30; t++)
             {
@@ -379,13 +379,13 @@ static class R12Tests
                 var dep = stock.ToList();
                 for (int k = 0; k < 12; k++) { var x = pool[rng.Next(pool.Count)]; dep.Add(new ItemFacts { Prefab = x.Prefab, Token = x.Token, Type = x.Type, Stack = x.Stack, MaxStack = x.MaxStack, Skill = "None", Ammo = "", Tags = new HashSet<string>(x.Tags) }); }
                 var p1 = Plan(dep, p0);
-                int m = Moved(p0, p1); trials++;
+                int m = R21Tests.MovedElse(p0, p1); trials++; if (Moved(p0, p1) > 0) lifted++;
                 if (p1.Fresh) fresh++;
                 if (p1.NotShownKinds > Plan(dep, null).NotShownKinds) worseShown++;
                 if (m > worst) { worst = m; first = first ?? $"trial {t}: {m} placed units moved (fresh {p1.Fresh})"; }
             }
             System.Console.WriteLine($"  DEPOSITS {name} (density {p0.Density}, {p0.UnitsUsed} units in use): {trials} deposits of 12 stacks, placed units moved at most {worst}, packed afresh {fresh}, more not shown than a fresh pack {worseShown}");
-            Check(worst == 0 && fresh == 0, $"RULE deposit ({name}): a 12-stack deposit moves no placed unit and never packs afresh ({first ?? "none moved"}; fresh {fresh} of {trials})");
+            Check(worst == 0 && fresh == 0, $"RULE deposit ({name}): a 12-stack deposit never packs afresh and moves no placed unit, but for a family that would else stand in two places, with at most one other ({first ?? "no other moved"}; fresh {fresh}, a family lifted in {lifted} of {trials})");
             Check(worseShown == 0, $"RULE deposit ({name}): keeping the units never leaves more kinds unshown than a fresh pack would ({worseShown} of {trials})");
         }
     }

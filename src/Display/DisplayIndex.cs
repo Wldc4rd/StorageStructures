@@ -13,6 +13,7 @@ namespace StorageStructures.Display
         public string Prefab;           // null when there is no drop prefab (shown as a sign only)
         public string Token;
         public string Type;             // the game's item type of the kind (ItemFacts.Type)
+        public string Skill;            // and its skill (ItemFacts.Skill): tells a crossbow from a bow
         public int Stacks;              // how many stacks share this model
         public long Total;              // items across those stacks
         public int TopQuality = 1;      // the highest quality present (a fish's size, a weapon's level)
@@ -67,7 +68,7 @@ namespace StorageStructures.Display
                 {
                     // A model's section is classified once per table version; facts that decide it are the prefab's, not the stack's.
                     if (!classified.TryGetValue(key, out var s)) classified[key] = s = table.Classify(f);
-                    m = (new ModelEntry { Key = key, Prefab = string.IsNullOrEmpty(f.Prefab) ? null : f.Prefab, Token = f.Token, Type = f.Type, HasModel = f.HasModel }, s);
+                    m = (new ModelEntry { Key = key, Prefab = string.IsNullOrEmpty(f.Prefab) ? null : f.Prefab, Token = f.Token, Type = f.Type, Skill = f.Skill, HasModel = f.HasModel }, s);
                     models[key] = m;
                 }
                 var e = m.entry;
@@ -110,7 +111,7 @@ namespace StorageStructures.Display
                 {
                     var (st, un) = part(m); int stacks = m.Stacks - st; long units = m.Total - un;
                     if (stacks <= 0 || units <= 0) continue;
-                    var e = st == 0 && un == 0 ? m : new ModelEntry { Key = m.Key, Prefab = m.Prefab, Token = m.Token, Type = m.Type, HasModel = m.HasModel, TopQuality = m.TopQuality, ShownVariant = m.ShownVariant, Stacks = stacks, Total = units, FullnessSum = m.Fullness * stacks };
+                    var e = st == 0 && un == 0 ? m : new ModelEntry { Key = m.Key, Prefab = m.Prefab, Token = m.Token, Type = m.Type, Skill = m.Skill, HasModel = m.HasModel, TopQuality = m.TopQuality, ShownVariant = m.ShownVariant, Stacks = stacks, Total = units, FullnessSum = m.Fullness * stacks };
                     n.Models.Add(e); n.Stacks += stacks; n.Total += units;
                 }
                 if (n.Models.Count == 0) continue;

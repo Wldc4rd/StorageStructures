@@ -324,14 +324,15 @@ namespace StorageStructures.Logic
                 default: return VesselKind.None;
             }
         }
+        public const float StandRoom = 0.11f;   // over a barrel or a keg, for what stands on it
         // A round vessel's (diameter, height) as fractions of the room it may use, seeded within its kind's range.
         static (float d, float h) Round(VesselKind v, float len, float dep, float sy, uint seed)
         {
             float room = Math.Min(len * 0.9f, dep * 0.8f);
             switch (v)
             {
-                case VesselKind.Barrel: return (Math.Min(room, 0.34f + 0.10f * U(seed, 61)), Math.Min(sy * 0.92f, 0.52f + 0.18f * U(seed, 62)));
-                case VesselKind.Keg: return (Math.Min(room, 0.24f + 0.06f * U(seed, 61)), Math.Min(sy * 0.92f, 0.34f + 0.08f * U(seed, 62)));
+                case VesselKind.Barrel: return (Math.Min(room, 0.34f + 0.10f * U(seed, 61)), Math.Min(sy - StandRoom, 0.52f + 0.18f * U(seed, 62)));
+                case VesselKind.Keg: return (Math.Min(room, 0.24f + 0.06f * U(seed, 61)), Math.Min(sy - StandRoom, 0.34f + 0.08f * U(seed, 62)));
                 case VesselKind.Tub: return (Math.Min(room, 0.38f + 0.08f * U(seed, 61)), Math.Min(sy * 0.6f, 0.16f + 0.06f * U(seed, 62)));
                 case VesselKind.Jar: return (Math.Min(room, 0.10f + 0.04f * U(seed, 61)), Math.Min(sy * 0.75f, 0.20f + 0.06f * U(seed, 62)));
                 case VesselKind.Crock: return (Math.Min(room, 0.16f + 0.05f * U(seed, 61)), Math.Min(sy * 0.6f, 0.13f + 0.04f * U(seed, 62)));
@@ -342,6 +343,14 @@ namespace StorageStructures.Logic
         // Where the round vessel stands: toward the front, nudged along and across.
         static (float a, float c) RoundAt(float d, float len, float dep, float f, uint seed)
             => (0.7f * (len - d) / 2f * J(seed, 63), f * Math.Max(0f, (dep - d) / 2f - 0.02f - 0.04f * U(seed, 64)));
+
+        // The round stand (a cut log) a kind of this unit has in its cell; false: it has none (a hook, a drawer, a tray).
+        public static bool StandIn(string typeId, string prefab, float sx, float sy, float sz, float faceYaw, uint seed, out StandAt s)
+        {
+            s = default; var v = VesselFor(typeId, prefab); if (v == VesselKind.None || v == VesselKind.Hook) return false;
+            var (_, f, len, dep) = Frame(sx, sz, faceYaw); var (d, h) = Round(v, len, dep, sy, seed); var (a, c) = RoundAt(d, len, dep, f, seed);
+            s = new StandAt { A = a, C = c, D = d, H = h }; return true;
+        }
 
         // How far an ember door or a smith's drawer stands out, seeded: never shut, never past OutMax.
         public static float Pulled(uint seed) => 0.05f + (OutMax - 0.05f) * U(seed, 65);

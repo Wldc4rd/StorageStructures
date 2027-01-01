@@ -1,4 +1,4 @@
-// . The three buildings as hammer pieces. 0.4.0: each is the vanilla wood chest cloned for its components (Container, ZNetView, Piece, WearNTear) with its look replaced by a composed shell (Models.cs); FALLBACK when too many vanilla parts are missing: the chest
+// The three buildings as hammer pieces. 0.4.0: each is the vanilla wood chest cloned for its components (Container, ZNetView, Piece, WearNTear) with its look replaced by a composed shell (Models.cs); FALLBACK when too many vanilla parts are missing: the chest
 // cloned and scaled at run time to the size's footprint, so its own collider scales with it and the whole body is the interaction
 // surface. The build cost is a synced admin setting, re-read when it changes or arrives from the server.
 using System.Collections.Generic;

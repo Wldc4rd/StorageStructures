@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.32
+A display update. Update the server and every player together. Buildings from 0.9.24 load as they are; nothing about how items are stored has changed. After the update a building is laid out afresh once.
+
+- **Weapons and tools hang the right way up,** the same way everywhere: axes, maces, hammers, picks, spears, polearms and staffs head up; swords, knives and daggers by the hilt, point down; crossbows level; paired axes evenly crossed.
+- **Like goes with like.** Each kind of goods gets one cabinet, 1 to 4 metres wide as needed, instead of several small ones. A cabinet that outgrows its place grows where it stands or moves as a whole. On the shared shelves hats stand with hats, fish with fish, food with food.
+- **Cabinets side by side look like one piece of furniture:** the same height and depth along a wall, closed ends, a back, one top board, and a cupboard door where a place is empty.
+- **A building keeps its layout.** Walking away and coming back, or storing a batch of new things, no longer rearranges the room.
+- Goods on stumps and round stands rest on top of them, about the middle. Short ammunition no longer hangs in the air.
+- Goods stand under the outside roof only when there is no room inside, and the outside has cabinets only where goods stand.
+- Taking goods out tidies the building at the next re-sort: empty racks go, and what stood outside comes in.
+- An item whose model cannot be drawn is shown as a small crate with its picture instead of a flat magenta shape.
+- Turning `[Display] Section units` off shows the older display at once.
+- No setting was added or changed.
+- Known limits: a very full building cannot show every kind; what is not shown is still in the list. After you rejoin, a building may be laid out differently with the same goods, and two players can see the same goods in different places. A long tool lying flat on a wall can sit a little off its two arms. Closed cupboard doors can show on free places after a sort.
+
 ## 0.9.24
 Update the server and every player together. Buildings from 0.9.23 load as they are; nothing about how items are stored has changed.
 

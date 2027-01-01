@@ -103,6 +103,9 @@ namespace StorageStructures.Display
                     t.Add(new PickBox { Cx = p.Cx, Cy = p.Cy, Cz = p.Cz, Sx = p.Sx, Sy = p.Sy, Sz = p.Sz, Key = c.Key, Prefab = c.Prefab, Token = tt.token, Total = tt.total });
                 }
             }
+            // The boards round the cabinets: a name is not read through a closed door or a back.
+            foreach (var c in CabinetRuns.Of(plan)) foreach (var part in CabinetRuns.Parts(c, plan.Grid, st))
+                if (Closed(part, plan.Grid.Runs[c.Run])) t.Blocks.Add(new PickBox { Cx = part.Cx, Cy = part.Cy, Cz = part.Cz, Sx = part.Sx, Sy = part.Sy, Sz = part.Sz, Prefab = part.Name });
             if (bayPlan != null)
             {
                 if (mounts != null) foreach (var e in bayPlan.Mounts)

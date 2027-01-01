@@ -44,7 +44,7 @@ namespace StorageStructures.Logic
         }
 
         // real-r1 step 3: a HUNG copy (a bunch on a hook). A hung thing hangs by its top with its length DOWN: the look's longest axis
-        // is turned vertical (its own y already: no turn; its z: pitch 90, the +z end up; its x: roll 90, the +x end up; ties: y, then
+        // is turned vertical (its own y already: no turn; its z: pitch 90, the +z end DOWN; its x: roll 90, the +x end up; ties: y, then
         // z), then yaw as given (a bunch copy faces outward from its ring), then the uniform fit of the turned extents into the box,
         // never above MaxNatural. Which end of a prefab is its "top" (leaves or root) cannot be judged without a look in a game; the
         // rule here is only "longest axis vertical".
@@ -57,6 +57,21 @@ namespace StorageStructures.Logic
             float s = Math.Min(sx / Math.Max(1e-6f, fx), Math.Min(sy / Math.Max(1e-6f, h), sz / Math.Max(1e-6f, fz)));
             s = Math.Min(s, MaxNatural);
             return new ShownPose { Yaw = yaw, Pitch = pitch, Roll = roll, Scale = s, FootX = fx, FootZ = fz, Height = h };
+        }
+
+        // The axis FitHung turns upright (0 x, 1 y, 2 z), and the end of it that is then up: +x, +y, but the LOW end of z.
+        public static int HungAxis(float bx, float by, float bz) => bz > by + 1e-4f && bz >= bx - 1e-4f ? 2 : bx > by + 1e-4f && bx > bz + 1e-4f ? 0 : 1;
+        public static int HungUp(int axis) => axis == 2 ? -1 : 1;
+        // The hung pose with the end `up` of its long axis up (HungEnds; 0 = as it is): turned half round about the axis that points into the room, so the
+        // same face stays to the room and no size changes.
+        public static ShownPose EndUp(ShownPose p, int up)
+        {
+            int axis = p.Pitch != 0f ? 2 : p.Roll != 0f ? 0 : 1;
+            if (up == 0 || up == HungUp(axis)) return p;
+            if (axis == 2) { p.Pitch = -90f; p.Roll = 180f; }
+            else if (axis == 0) { p.Roll = -90f; p.Yaw += 180f; }
+            else p.Roll = 180f;
+            return p;
         }
 
         // A HUNG GARMENT shows its broad face to the room. FitHung turns the longest axis vertical; when that is the look's x (a roll about
@@ -82,6 +97,15 @@ namespace StorageStructures.Logic
             return new ShownPose { Yaw = yaw, Pitch = pitch, Roll = roll, Scale = s, FootX = fx, FootZ = fz, Height = ey };
         }
 
+        // LEVEL: a crossbow, whose look has the stock along z and the bow at +z (PartPose.ToFront): the stock along the run, its upper side (y) to the room, the bow
+        // end always to the same hand. By its direction, never by its longest side: some bows are broader than their stock is long.
+        public static ShownPose FitLevel(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw)
+        {
+            float yaw = faceYaw + 90f; var (fx, fz) = Footprint(by, bz, yaw);
+            float s = Math.Min(MaxNatural, Math.Min(sx / Math.Max(1e-6f, fx), Math.Min(sy / Math.Max(1e-6f, bx), sz / Math.Max(1e-6f, fz))));
+            return new ShownPose { Yaw = yaw, Roll = 90f, Scale = s, FootX = fx, FootZ = fz, Height = bx };
+        }
+
         // AS WORN: a thing measured in the wearer's own frame (a helmet: y up, z to the front): its front to the room, never turned a quarter to lie along the run.
         public static ShownPose FitFacing(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw)
         {
@@ -100,6 +124,14 @@ namespace StorageStructures.Logic
             double y1 = y * Math.Cos(pr) - z * Math.Sin(pr), z1 = y * Math.Sin(pr) + z * Math.Cos(pr);
             double x2 = x * Math.Cos(yr) + z1 * Math.Sin(yr), z2 = -x * Math.Sin(yr) + z1 * Math.Cos(yr);
             return ((float)x2, (float)z2);
+        }
+
+        // Where a point of a look, from the middle of its box, is once the look is turned so (Unity's order: roll, pitch, yaw), not scaled.
+        public static (float x, float y, float z) Posed(ShownPose p, float x, float y, float z)
+        {
+            double r = p.Roll * Math.PI / 180.0, t = p.Pitch * Math.PI / 180.0, w = p.Yaw * Math.PI / 180.0;
+            double x1 = x * Math.Cos(r) - y * Math.Sin(r), y1 = x * Math.Sin(r) + y * Math.Cos(r), y2 = y1 * Math.Cos(t) - z * Math.Sin(t), z2 = y1 * Math.Sin(t) + z * Math.Cos(t);
+            return ((float)(x1 * Math.Cos(w) + z2 * Math.Sin(w)), (float)y2, (float)(-x1 * Math.Sin(w) + z2 * Math.Cos(w)));
         }
 
         // real-r3 step 3: FLAT THINGS STAND ON EDGE. A look whose height (its y) is under FlatRatio of its SMALLER horizontal side (against

@@ -1,4 +1,4 @@
-// . The gate in front of the three dev console commands, pure so tests/ can check it. The commands are ALWAYS registered
+// The gate in front of the three dev console commands, pure so tests/ can check it. The commands are ALWAYS registered
 // (Plugin.Awake); each refuses at run time with one line unless [Dev] Console commands is on. That setting is server-synced and
 // admin-only (Jotunn IsAdminOnly), so the server's value decides on every client and a player's own default of false no longer
 // turns the commands into "not a recognized command".

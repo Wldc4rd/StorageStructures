@@ -131,6 +131,14 @@ namespace StorageStructures.Logic
             return new TubAt { a = a, c = f * Math.Max(0f, c0), d = d, h = h };
         }
 
+        // The round stand of a kind's cell (a tub, an arrow stump); false: a board, a tray, a crate.
+        public static bool StandIn(string arrange, float sx, float sy, float sz, float faceYaw, uint seed, out StandAt s)
+        {
+            s = default; if (arrange != Tub && arrange != Quiver) return false;
+            var t = arrange == Tub ? TubPlace(sx, sy, sz, faceYaw, seed) : QuiverPlace(sx, sy, sz, faceYaw, seed);
+            s = new StandAt { A = t.a, C = t.c, D = t.d, H = t.h }; return true;
+        }
+
         // What a kind's copies stand on, from the cell's centre: the tub's mouth (a cut log's face, the goods a little sunk), the food board's
         // top, else the shelf board (a tray, a bottle crate).
         public static float SurfaceOf(string arrange, float sx, float sy, float sz, float faceYaw, uint seed)
