@@ -101,6 +101,16 @@ namespace StorageStructures.Display
                 if (best == null || p.NotShownKinds < best.NotShownKinds) best = p;
                 if (best.NotShownKinds == 0) break;
             }
+            if (best == null || best.NotShownKinds <= best.NoModel) return best;
+            // A kind is left without a place: the dense cabinets (SectionPacker.Dense), by the first list of kinds under which they show everything, the weapons on racks of their own if it can be.
+            i = 0;
+            foreach (var kinds in new[] { worn, with, without })
+            {
+                int v = i++; if (kinds == null) continue;
+                var p = SectionPacker.Dense(grid, kinds, modelsPerSlot, cap, previous); p.Variant = v; p.StoreUnitsGuarded = v == 2;
+                if (p.NotShownKinds < best.NotShownKinds) best = p;
+                if (best.NotShownKinds <= best.NoModel) break;
+            }
             return best;
         }
 

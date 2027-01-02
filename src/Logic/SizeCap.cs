@@ -28,6 +28,7 @@ namespace StorageStructures.Logic
         public static readonly Rule[] Rules =
         {
             new Rule { Place = "shelf cell",        Frac = 0.62f, Abs = 0.34f },   // a 0.54 x 0.45 x 0.45 cell: 0.28-0.34 m copies leave board around them
+            new Rule { Place = "pigeonhole cell",   Frac = 0.85f, Abs = 0.20f },   // a hole a quarter of a metre wide: a hand or two long, air round it
             new Rule { Place = "basket cell",       Frac = 0.65f, Abs = 0.35f },   // a heap of 0.35 m things is a heap
             new Rule { Place = "orebin cell",       Frac = 0.70f, Abs = 0.35f },
             // real-r3 step 3: holes closed (MEASURED drawn sizes over 0.35 m after round 2): bars 0.45 m and meat 0.45 m (Abs 0.45 -> 0.35),

@@ -37,7 +37,7 @@ namespace StorageStructures.UI
             if (!Warehouse.Is(__instance)) return true;
             if (__instance.m_checkGuardStone && !PrivateArea.CheckAccess(__instance.transform.position, 0f, flash: false)) return true;
             var inv = __instance.GetInventory();
-            string text = SmallRules.HoverText(__instance.m_name, inv == null || inv.NrOfItems() == 0);
+            string text = SmallRules.HoverText(__instance.m_name, inv == null || inv.NrOfItems() == 0, Display.ShelfPresenter.NotShownIn(__instance));
             __result = Localization.instance != null ? Localization.instance.Localize(text) : text;
             return false;
         }

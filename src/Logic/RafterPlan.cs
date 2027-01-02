@@ -22,6 +22,15 @@ namespace StorageStructures.Logic
         public const float TiePitch = 2.0f, SegW = 0.4f, SegH = 0.4f, SegGap = 0.1f, RoofClear = 0.05f, EndClear = 0.65f;   // EndClear: the bundles end clear of the heads on the gable
         public const int UnitsPerSegment = 100;
 
+        // A LOW ROOF (the shed: beams at the eave hang 1.8 m over the floor, and a 0.4 m bundle on them filled the view from the door). There the bundles lie near the ridge: two thin COLLAR TIES,
+        // their underside LowClear over the floor, LowPitch apart about the middle of the room, and on them at most LowRows rows of bundles LowSegW x LowSegH x LowSegL. So the underside of the wood
+        // is 2.22 m over the floor (it was 2.00), the bundle 0.25 m high and 1.6 m long (it was 0.4 and 2.4). The ties stand nearer together than the shortest wood drawn is long (elder bark: 0.86 m).
+        public const float LowClear = 2.10f, LowBeamT = 0.12f, LowPitch = 0.70f, LowSegW = 0.30f, LowSegH = 0.25f, LowSegL = 1.60f;
+        public const int LowRows = 3;
+        public static bool LowRoof(float w, float h, float topShelfLid) => !HookPlan.HeadRoom(TieY(w, h, topShelfLid));
+        // The underside of the beams the lumber lies on.
+        public static float LumberY(float w, float h, float topShelfLid) => LowRoof(w, h, topShelfLid) ? Math.Max(Layout.FloorT + LowClear, topShelfLid) : TieY(w, h, topShelfLid);
+
         // The tie beams' underside: never below the top slot lid, never above the eave minus the beam (so a tie meets the walls at the eave).
         public static float TieY(float w, float h, float topShelfLid) => Math.Max(Layout.Eave(w, h) - Layout.BeamT, topShelfLid);
 
@@ -50,10 +59,11 @@ namespace StorageStructures.Logic
         {
             var st = Layout.StyleOf(s);
             var L = new List<PartBox>();
-            float y0 = TieY(w, h, topShelfLid), bt = Layout.BeamT;
+            bool low = LowRoof(w, h, topShelfLid);
+            float y0 = LumberY(w, h, topShelfLid), bt = low ? LowBeamT : Layout.BeamT;
             float half = HalfAt(w, h, y0 + bt);
             if (half < 0.5f) return L;
-            foreach (float z in TieZs(d))
+            foreach (float z in low ? new List<float> { -LowPitch / 2f, LowPitch / 2f } : TieZs(d))
                 L.Add(new PartBox { Name = st.Beam, Fit = Fit.Beam, Cx = 0f, Cy = y0 + bt / 2f, Cz = z, Sx = 2f * half, Sy = bt, Sz = bt });
             return L;
         }
@@ -63,6 +73,7 @@ namespace StorageStructures.Logic
         {
             var L = new List<Segment>();
             float y0 = TieY(w, h, topShelfLid) + Layout.BeamT;   // the ties' top: the bundles lie on it
+            if (LowRoof(w, h, topShelfLid)) return Low(w, h, topShelfLid);
             float half = HalfAt(w, h, y0 + SegH);
             if (half < 0.5f) return L;
             var zs = TieZs(d);
@@ -81,6 +92,20 @@ namespace StorageStructures.Logic
                     L.Add(new Segment { Cx = cx, Cy = y0 + SegH / 2f, Cz = (z0 + z1) / 2f, Sx = SegW, Sy = SegH, Sz = z1 - z0 + Layout.BeamT, Row = rowNo });
                 }
                 rowNo++;
+            }
+            return L;
+        }
+
+        // The bundles under a low roof: one segment a row, the centre row first, each row where the roof leaves it room.
+        static List<Segment> Low(float w, float h, float topShelfLid)
+        {
+            var L = new List<Segment>(); float y0 = LumberY(w, h, topShelfLid) + LowBeamT, half = HalfAt(w, h, y0 + LowSegH);
+            int rows = Math.Min(LowRows, (int)Math.Floor((2f * half + SegGap) / (LowSegW + SegGap) + 1e-4f));
+            for (int i = 0; i < rows; i++)
+            {
+                int k = (i + 1) / 2 * (i % 2 == 1 ? 1 : -1);   // 0, +1, -1
+                float cx = (rows % 2 == 1 ? k : i == 0 ? 0.5f : -0.5f) * (LowSegW + SegGap);
+                L.Add(new Segment { Cx = cx, Cy = y0 + LowSegH / 2f, Cz = 0f, Sx = LowSegW, Sy = LowSegH, Sz = LowSegL, Row = i });
             }
             return L;
         }

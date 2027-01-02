@@ -25,8 +25,8 @@ namespace StorageStructures.Logic
         };
         static readonly Dictionary<string, string> bySpec = table.SelectMany(t => t.specs.Select(s => (s, t.family))).ToDictionary(x => x.s, x => x.family, StringComparer.Ordinal);
 
-        // The family of a spec; a spec of no family is its own; the plain shelf has none (null).
-        public static string Of(string specId) => specId == null || specId == SectionCatalogue.Generic ? null : bySpec.TryGetValue(specId, out var f) ? f : specId;
+        // The family of a spec; a spec of no family is its own; the plain shelf and the pigeonholes, which hold goods of any sort, have none (null).
+        public static string Of(string specId) => specId == null || specId == SectionCatalogue.Generic || specId == SectionCatalogue.Pigeonholes ? null : bySpec.TryGetValue(specId, out var f) ? f : specId;
 
         // Per family: how many separate groups its placed units stand in.
         public static SortedDictionary<string, int> Runs(SectionPlan plan)

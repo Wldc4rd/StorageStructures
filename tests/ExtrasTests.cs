@@ -139,7 +139,7 @@ static class ExtrasTests
     }
 
     // The rafters: tie beams at or above the top shelf lid, never above the eave minus a beam; segments on the ties, under the roof,
-    // between ties; counts (Shed 3 = 1 bay x 3 rows, Storehouse 21 = 3 x 7, Warehouse 70 = 5 x 14); SegmentsFor: one each, then by units, capped.
+    // between ties; counts (Shed 3: small bundles on collar ties, round 30; Storehouse 21 = 3 x 7, Warehouse 70 = 5 x 14); SegmentsFor: one each, then by units, capped.
     static void Rafters(Action<bool, string> Check)
     {
         var want = new Dictionary<Size, int> { [Size.Shed] = 3, [Size.Storehouse] = 21, [Size.Warehouse] = 70 };
@@ -163,7 +163,7 @@ static class ExtrasTests
                 float top0 = g.Cy + g.Sy / 2f;
                 if (Math.Abs(g.Cx) + g.Sx / 2f > RafterPlan.HalfAt(w, h, top0) + 1e-3f) { under = false; why = $"segment {i} past the roof"; }
                 float z0 = g.Cz - g.Sz / 2f, z1 = g.Cz + g.Sz / 2f;
-                if (!zs.Any(z => Math.Abs(z - Layout.BeamT / 2f - z0) < 1e-3f) || !zs.Any(z => Math.Abs(z + Layout.BeamT / 2f - z1) < 1e-3f)) { between = false; why = $"segment {i} does not rest on two neighbouring ties"; }
+                if (RafterPlan.LowRoof(w, h, lid) ? z0 > zs.First() || z1 < zs.Last() : !zs.Any(z => Math.Abs(z - Layout.BeamT / 2f - z0) < 1e-3f) || !zs.Any(z => Math.Abs(z + Layout.BeamT / 2f - z1) < 1e-3f)) { between = false; why = $"segment {i} does not rest on two neighbouring ties"; }
                 for (int j = 0; j < i; j++)
                 {
                     var o = segs[j];

@@ -167,7 +167,7 @@ namespace StorageStructures.Logic
             return top > 0f && top >= FlipRatio * foot && face >= FaceShare * top;
         }
         // Where a thing simply stands as itself (never a mounted trophy, a hung or a worn thing).
-        public static bool MayTurnOver(string place) => place == FlatPlace || place == SizeCap.SamplePlace || place == StoreUnits.IdolCab + " cell";
+        public static bool MayTurnOver(string place) => place == FlatPlace || place == HolePlace || place == SizeCap.SamplePlace || place == StoreUnits.IdolCab + " cell";
         static float Outline(IReadOnlyList<float> p, float lo, float hi)
         {
             float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue; bool any = false;
@@ -175,8 +175,8 @@ namespace StorageStructures.Logic
             return any ? (x1 - x0) * (z1 - z0) : 0f;
         }
 
-        public const string FlatPlace = "shelf cell";
-        public static bool FlatOnEdge(float bx, float by, float bz, string place, bool on) => on && place == FlatPlace && IsFlat(bx, by, bz);
+        public const string FlatPlace = "shelf cell", HolePlace = UnitTypes.Pigeonhole + " cell";   // a pigeonhole draws its goods as the plain shelf does
+        public static bool FlatOnEdge(float bx, float by, float bz, string place, bool on) => on && (place == FlatPlace || place == HolePlace) && IsFlat(bx, by, bz);
         // THE SIZE AND TURN AT A PLACE where a thing simply stands or lies: the place's box cut by its size cap (SizeCap), then on edge when flat, else as it is.
         // The presenter draws by it (ItemLook.PoseIn) and the heap of unsorted goods takes its sizes from it (RealSize.LooseScale): one rule, no copy.
         public static ShownPose AtPlace(float bx, float by, float bz, float sx, float sy, float sz, float faceYaw, string place, bool cap, bool onEdge = false)

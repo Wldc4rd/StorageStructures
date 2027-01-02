@@ -32,6 +32,7 @@ namespace StorageStructures.Logic
         public int Span;              // > 0: a cell runs over the whole width of the unit (this many metres), not one metre
         public int ByUnits, UnitsFull; // > 0: the copies follow the UNITS the cell stands for (RealSize.Copies), at most ByUnits, full at UnitsFull
         public bool GemsOnly;         // ... for gems only; the other goods of the unit keep the usual count
+        public float FrontDeep;       // > 0: a cell is only this deep, at the front edge of its board (a hole half a metre deep hides what stands in its middle)
         public bool Hang;             // copies hung by their top (ShownOrient.FitHung), not standing
     }
 
@@ -42,6 +43,8 @@ namespace StorageStructures.Logic
         // floor, shields on edge side-on, long weapons upright, blades hung). Drawn only over a unit run (SectionCatalogue); the bay
         // planner never chooses them (not in any section's list; CabinetFamilies never names them).
         public const string Dresser = "dresser", WeaponStand = "weaponstand";
+        // The dense cabinet of a full building (SectionPacker.Pack, `dense`): the scroll rack's furniture with a board more, twelve small places a metre, goods of any kind drawn as on the plain shelf.
+        public const string Pigeonhole = "pigeonhole";
 
         public static readonly UnitType[] All =
         {
@@ -91,6 +94,7 @@ namespace StorageStructures.Logic
         public static readonly UnitType[] SectionOnly =
         {
             new UnitType { Id = Dresser, Title = "Dresser", CellsPerLevel = 3, StacksPerCell = 2, ModelsFull = 3, PreferOutside = false, CellFillH = 0.9f, Upright = true, Arrange = SectionArrange.Rolled, Cabinet = true, Fill = true, MinModels = 2 },
+            new UnitType { Id = Pigeonhole, Title = "Pigeonholes", CellsPerLevel = ScrollRack.Holes, StacksPerCell = ScrollRack.StacksPerHole, ModelsFull = 1, PreferOutside = false, CellFillH = 0.9f, Upright = true, Fill = true, FrontDeep = 0.28f, ByUnits = RealSize.ShelfGems, UnitsFull = RealSize.GemFull, GemsOnly = true },
             new UnitType { Id = WeaponStand, Title = "Shield and weapon stand", CellsPerLevel = 3, StacksPerCell = 2, ModelsFull = 3, PreferOutside = false, CellFillH = 0.9f, Upright = false, Arrange = SectionArrange.Stand, Cabinet = true, Fill = true, MinModels = 2 },
         };
 
@@ -187,7 +191,7 @@ namespace StorageStructures.Logic
             if (r.AlongZ) { a1 = r.Z1 - bay * used; a0 = a1 - used; } else { a0 = r.X0 + bay * used; a1 = a0 + used; }
             float across = r.AlongZ ? (r.X0 + r.X1) / 2f : (r.Z0 + r.Z1) / 2f;
             float topY = ShelfLayout.LevelY(r, r.Levels - 1);
-            float postH = topY + (t.Id == Rail || t.Id == CabinetFamilies.HideRack || t.Id == CabinetFamilies.WeaponRack || t.Id == WeaponStand || t.Id == CabinetFamilies.ScrollRack || t.Id == CabinetFamilies.ArmourRack ? r.SlotH : t.Id == CabinetFamilies.FoodHooks ? r.SlotH + ShelfLayout.BoardT : 0f) - r.BaseY;
+            float postH = topY + (t.Id == Rail || t.Id == CabinetFamilies.HideRack || t.Id == CabinetFamilies.WeaponRack || t.Id == WeaponStand || t.Id == CabinetFamilies.ScrollRack || t.Id == Pigeonhole || t.Id == CabinetFamilies.ArmourRack ? r.SlotH : t.Id == CabinetFamilies.FoodHooks ? r.SlotH + ShelfLayout.BoardT : 0f) - r.BaseY;
             // Posts at the bay's two ends, on the wall side (an island's shared centre line for its two faces).
             float back = r.AlongZ ? (r.FaceX > 0 ? r.X0 + ShelfLayout.RackPostT / 2f : r.X1 - ShelfLayout.RackPostT / 2f)
                                   : (r.FaceZ > 0 ? r.Z0 + ShelfLayout.RackPostT / 2f : r.Z1 - ShelfLayout.RackPostT / 2f);
@@ -196,7 +200,7 @@ namespace StorageStructures.Logic
                 if (r.AlongZ) L.Add(Box(st.Post, Fit.Post, back, r.BaseY + postH / 2f, a, ShelfLayout.RackPostT, postH, ShelfLayout.RackPostT));
                 else L.Add(Box(st.Post, Fit.Post, a, r.BaseY + postH / 2f, back, ShelfLayout.RackPostT, postH, ShelfLayout.RackPostT));
             }
-            if (t.Id == CabinetFamilies.ScrollRack) { ScrollRackParts(L, r, a0, a1, across); return L; }
+            if (t.Id == CabinetFamilies.ScrollRack || t.Id == Pigeonhole) { ScrollRackParts(L, r, a0, a1, across); return L; }
             if (t.Cabinet) { CabinetLevels(L, t, r, a0, a1, across, st); return L; }
             for (int lv = 0; lv < r.Levels; lv++)
             {

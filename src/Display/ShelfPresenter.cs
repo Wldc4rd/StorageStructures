@@ -75,6 +75,10 @@ namespace StorageStructures.Display
         public int FurnitureParts { get; private set; }
         public int Objects => root ? root.GetComponentsInChildren<Transform>(true).Length : 0;
 
+        // The kinds inside that are not drawn: ONE number, of the plan drawn last, for the log line and for the line under the building's name (SmallRules.NotShownLine).
+        public int NotShown { get; private set; }
+        public static int NotShownIn(Container c) { var p = Of(c); return p && p.Drawn ? p.NotShown : 0; }
+
         public UnitPlan Plan => shown;
         public SectionPlan Sections => shownSections;
         // wow-r1 step 2: the drawn cells' boxes (building space) for the crosshair name (ItemNameHover reads; rebuilt with the plan only).
@@ -277,6 +281,7 @@ namespace StorageStructures.Display
                 HeapPicks();
             }
             shown = plan;
+            NotShown = sections ? shownSections.NotShownKinds : plan.NotShownKinds;
             shownRevision = idx.Revision;
             shownKey = key;
             shownMap = mapVersion;
@@ -516,8 +521,8 @@ namespace StorageStructures.Display
 
         public string SectionStatLine(string name, DisplayIndex idx, SectionPlan plan, int unitsDrawn, int madeRenderers, double ms)
             => $"Shown contents: {name} rev {idx.Revision}: {idx.Stacks} stacks / {idx.Models} kinds -> {plan.UnitsUsed}/{plan.Units.Count} units over {plan.Grid.Count} sections "
-             + $"({plan.Units.Count(u => u.SpecId != SectionCatalogue.Generic)} modular, {plan.Units.Count(u => u.SpecId == SectionCatalogue.Generic && u.Cells.Count > 0)} generic in use, {plan.Patched} patched cells), density {plan.Density}, {plan.CellCount} cells, {plan.ModelCount} models planned, "
-             + $"{plan.NotShownKinds} kinds not shown; drawn now: {Models} models, {Renderers} renderers, {FurnitureParts} furniture parts, {Objects} objects; "
+             + $"({plan.Units.Count(u => u.SpecId != SectionCatalogue.Generic)} modular, {plan.Units.Count(u => u.SpecId == SectionCatalogue.Generic && u.Cells.Count > 0)} generic in use, {plan.Units.Count(u => u.SpecId == SectionCatalogue.Pigeonholes)} pigeonholes, {plan.Patched} patched cells), density {plan.Density}, {plan.CellCount} cells, {plan.ModelCount} models planned, "
+             + $"{NotShown} kinds not shown; drawn now: {Models} models, {Renderers} renderers, {FurnitureParts} furniture parts, {Objects} objects; "
              + $"this pass {unitsDrawn} units rebuilt ({madeRenderers} renderers) in {ms:F1} ms.";
 
         // real-r2 step 2: the kinds on this plan's SHELF cells whose model signature is shared by several kinds and is big (SizeCap.Boxed,
@@ -687,7 +692,7 @@ namespace StorageStructures.Display
         public string StatLine(string name, DisplayIndex idx, UnitPlan plan, int changedBays, int madeRenderers, double ms)
             => $"Shown contents: {name} rev {idx.Revision}: {idx.Stacks} stacks / {idx.Models} kinds -> {plan.BaysUsed}/{plan.BayCount} bays "
              + $"({plan.Bays.FindAll(b => b.Type != null && b.Outside).Count} outside), density {plan.Density}, {plan.CellCount} cells, {plan.ModelCount} models planned, "
-             + $"{plan.NotShownKinds} kinds not shown; drawn now: {Models} models, {Renderers} renderers, {FurnitureParts} furniture parts, {Objects} objects; "
+             + $"{NotShown} kinds not shown; drawn now: {Models} models, {Renderers} renderers, {FurnitureParts} furniture parts, {Objects} objects; "
              + $"this pass {changedBays} bays rebuilt ({madeRenderers} renderers) in {ms:F1} ms.";
 
         // A FOLDED GARMENT (GarmentFold, pure): a plank part on the cell floor and two or three flat cloth layers on it (the engine's

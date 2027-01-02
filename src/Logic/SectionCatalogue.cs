@@ -33,7 +33,7 @@ namespace StorageStructures.Logic
     {
         public const string Generic = "genericshelf", Dresser = "dresser", MetalRack = "metalrack", WeaponStand = "weaponstand", ScrollRack = "scrollrack",
             TubStack = "tubstack", Larder = "larder", FoodBoard = "foodboard", MeatRail = "meatrail", TimberCrib = "timbercrib", OreBin = "orebin",
-            ProduceCrate = "producecrate", TrayShelf = "trayshelf", Tray = "tray", Bottles = "bottles", Quivers = "quivers", HideRack = "hiderack";
+            ProduceCrate = "producecrate", TrayShelf = "trayshelf", Tray = "tray", Bottles = "bottles", Quivers = "quivers", HideRack = "hiderack", Pigeonholes = "pigeonholes";
 
         public const float GenericSlotH = 0.45f, GenericPitch = 0.5f;   // two boards a section
         public const float ThirdPitch = 1f / 3f, ThirdSlotH = 0.30f;     // three a section (tubs, trays, bottles, quivers)
@@ -62,7 +62,8 @@ namespace StorageStructures.Logic
 
         // Round 12: the units for the other mod's stores (StoreUnits.Specs), after the round-11 seventeen.
         public static readonly UnitSpec[] Round11 = All;
-        static SectionCatalogue() { var L = new List<UnitSpec>(All); L.AddRange(StoreUnits.Specs); L.AddRange(WornUnits.Specs); All = L.ToArray(); }
+        static SectionCatalogue() { var L = new List<UnitSpec>(All); L.AddRange(StoreUnits.Specs); L.AddRange(WornUnits.Specs);
+            L.Add(new UnitSpec { Id = Pigeonholes, Title = "Pigeonholes", Draw = UnitTypes.Pigeonhole, Wide = 1, Tall = 1, Levels = 3, Pitch = ThirdPitch, SlotH = ThirdSlotH }); All = L.ToArray(); }
 
         public static UnitSpec Get(string id) { foreach (var s in All) if (s.Id == id) return s; return All[0]; }
 

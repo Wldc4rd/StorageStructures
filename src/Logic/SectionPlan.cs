@@ -73,9 +73,11 @@ namespace StorageStructures.Logic
         public int ModelCount => Units.Sum(u => u.Cells.Sum(c => c.Models));
         public int CellCount => Units.Sum(u => u.Cells.Count);
         public int UnitsUsed => Units.Count(u => u.Cells.Count > 0);
-        public int NotShownKinds => Groups.Sum(g => g.NotShown);
+        public int NotShownKinds => SectionNotShown.Values.Sum();   // kinds with no place at all, counted alike by a sort (SectionPacker.FillCells) and by a patch (RestructureRule.Patch)
         public int Patched => Units.Sum(u => u.Cells.Count(c => c.Patched));
-        public bool Waiting => Patched > 0 || SectionNotShown.Count > 0;   // of a patched plan: a kind waits on a plain shelf, or for any place at all
+        public bool Tight;               // the cap on drawn copies was reached: some places show fewer copies than their stacks would (a patch keeps those numbers)
+        public bool Crowded;             // of a patched plan: a kind that is shown has more stacks than its places hold, and no free place for the rest
+        public bool Waiting => Patched > 0 || Crowded || NotShownKinds > NoModel;   // of a patched plan: a kind waits on a plain shelf, or for any place at all
         public IEnumerable<PlacedUnit> OfSpec(string spec) => Units.Where(u => u.SpecId == spec && !u.Strip);
         public bool OutsideUsed(int side) => Units.Any(u => u.Cells.Count > 0 && Grid.Runs[u.Run].Outside && (Grid.Runs[u.Run].FaceX < 0 ? -1 : 1) == side);
 

@@ -19,6 +19,8 @@ static class Program
     {
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "pack") > 0) { R22Tests.Run(Check); R24Tests.Run(Check); R26Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // the packer's rounds
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r28") > 0) { R28Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 28 alone, for its mutants
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r29") > 0) { R29Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 29 alone, for its mutants
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r30") > 0) { R30Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 30 alone, for its mutants
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r27") > 0) { R27Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 27 alone, for its mutants
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r26") > 0) { R26Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 26 alone, for its mutants
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "r24") > 0) { R24Tests.Run(Check); System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED"); return fails == 0 ? 0 : 1; }   // round 24 alone, for its mutants
@@ -174,6 +176,8 @@ static class Program
         R26Tests.Run(Check);           // round 26: goods on their stands, effect sheets, nothing outside while there is room inside, like beside like
         R27Tests.Run(Check);           // round 27: the stump's real top, a sort after goods leave, no doors over bare stone, arms under a long thing
         R28Tests.Run(Check);           // round 28: the shed that drew nothing: a way to pack that leaves a family without a place
+        R29Tests.Run(Check);           // round 29: nothing past the roof or the walls of a low building; the number of kinds not shown, and its word
+        R30Tests.Run(Check);           // round 30: wood on the beams; everything shown
         LabelTests.Run(Check);         // real-r3 step 1: the stuck crosshair label (eye inside a box, behind the view, empty when nothing)
         RealTests3.Run(Check);         // real-r2 step 4: bunch kinds' bulk in produce crates; off = round 1; never worse; label
         System.Console.WriteLine(fails == 0 ? "ALL PASS" : $"{fails} FAILED");

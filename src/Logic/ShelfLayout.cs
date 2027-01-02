@@ -201,6 +201,11 @@ namespace StorageStructures.Logic
         public static SlotPlace CellPlaceIn(Rack run, List<SlotPlace> places, BayInfo bay, UnitType t, int cell)
         {
             var p = CellPlace(places, bay, t.CellsPerLevel, cell, t.CellFillH);
+            if (t.FrontDeep > 0f && t.FrontDeep < run.Depth)
+            {
+                float fwd = (run.Depth - t.FrontDeep) / 2f;
+                if (run.AlongZ) { p.Cx += run.FaceX * fwd; p.Sx = t.FrontDeep; } else { p.Cz += run.FaceZ * fwd; p.Sz = t.FrontDeep; }
+            }
             if (t.Span <= 0) return p;
             if (run.AlongZ) { p.Cz = (run.Z0 + run.Z1) / 2f; p.Sz = run.Length; } else { p.Cx = (run.X0 + run.X1) / 2f; p.Sx = run.Length; }
             return p;

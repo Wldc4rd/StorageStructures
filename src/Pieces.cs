@@ -123,6 +123,8 @@ namespace StorageStructures
             {
                 { "sstruct_msg_notempty", "Empty the building before taking it down" },
                 { "sstruct_door", "Door" },   // 0.7.0: hover name of the building door (src/Door.cs)
+                { "sstruct_kinds_notshown", "kinds inside are not on display" },   // after the number (SmallRules.NotShownLine)
+                { "sstruct_kind_notshown", "kind inside is not on display" },
             };
             foreach (var d in Settings.Sizes)
             {

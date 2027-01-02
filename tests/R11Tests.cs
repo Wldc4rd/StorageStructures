@@ -469,7 +469,7 @@ static class R11Tests
         Check(slots, $"RULE unit runs: the slot places of a unit run lie inside the unit ({why ?? "ok"})");
         Check(dresserTop && drawers, "RULE dresser: a full-depth top board at the lift and two drawer lines on the front");
         Check(rail, "RULE weapon stand: a foot rail on the stand's floor");
-        Check(UnitTypes.All.All(t => t.Id != UnitTypes.Dresser && t.Id != UnitTypes.WeaponStand) && UnitTypes.SectionOnly.Length == 2 && UnitTypes.Get(UnitTypes.Dresser).Id == UnitTypes.Dresser && UnitTypes.IsCabinet(UnitTypes.WeaponStand),
+        Check(UnitTypes.All.All(t => t.Id != UnitTypes.Dresser && t.Id != UnitTypes.WeaponStand) && UnitTypes.SectionOnly.Length == 3 && UnitTypes.All.All(t => t.Id != UnitTypes.Pigeonhole) && UnitTypes.Get(UnitTypes.Dresser).Id == UnitTypes.Dresser && UnitTypes.IsCabinet(UnitTypes.WeaponStand),
             "RULE section-only types: the dresser and the stand are found by id and are cabinets, but are not in the bay planner's catalogue");
     }
 

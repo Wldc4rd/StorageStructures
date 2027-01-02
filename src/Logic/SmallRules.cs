@@ -12,8 +12,11 @@ namespace StorageStructures.Logic
             => insideRemovePiece && refusedOurs && msg == VanillaCantRemove ? OurNotEmpty : msg;
 
         // Container.GetHoverText (CLIENT assembly) without " $msg_stackall_hover": hold-to-stack is not offered on our buildings.
-        public static string HoverText(string name, bool empty)
-            => (empty ? name + " ( $piece_container_empty )" : name) + "\n[<color=yellow><b>$KEY_Use</b></color>] $piece_container_open";
+        // `notShown` = the kinds inside that are not drawn (ShelfPresenter.NotShown, the log line's number): one line more, only above 0.
+        public static string HoverText(string name, bool empty, int notShown = 0)
+            => (empty ? name + " ( $piece_container_empty )" : name) + "\n[<color=yellow><b>$KEY_Use</b></color>] $piece_container_open" + NotShownLine(notShown);
+        public const string KindsNotShown = "$sstruct_kinds_notshown", KindNotShown = "$sstruct_kind_notshown";
+        public static string NotShownLine(int n) => n <= 0 ? "" : "\n" + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (n == 1 ? KindNotShown : KindsNotShown);
 
         // A left click on a row with Ctrl held takes that row's whole stack (the "All" button: OnTakeAt(index, 0)). -1 = do nothing.
         public static int RowClickTake(bool leftButton, bool ctrlHeld) => leftButton && ctrlHeld ? 0 : -1;

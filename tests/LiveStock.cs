@@ -93,10 +93,11 @@ static class LiveStock
         "YuleTrophyGingerbreadWarrior|Trophy|None|modded|5|21", "odin_hammer|Tool|None|modded|6|6", "pov_staff_link_wood|TwoHandedWeapon|ElementalMagic||7|7",
     };
 
-    public static List<ItemFacts> Items()
+    public static List<ItemFacts> Items() => Items(Rows);
+    public static List<ItemFacts> Items(string[] rows)
     {
         var L = new List<ItemFacts>();
-        foreach (var r in Rows)
+        foreach (var r in rows)
         {
             var p = r.Split('|'); int stacks = int.Parse(p[4]), units = int.Parse(p[5]);
             for (int i = 0; i < stacks; i++)

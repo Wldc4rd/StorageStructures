@@ -146,8 +146,8 @@ static class R12Tests
         var old = SectionCatalogue.Round11.Select(x => x.Id).Concat(UnitTypes.All.Select(t => t.Id)).Concat(UnitTypes.SectionOnly.Select(t => t.Id)).ToList();
         Check(ids.Count == 19 && ids.Distinct().Count() == 19 && !ids.Intersect(old).Any() && StoreUnits.Types.Select(t => t.Id).OrderBy(x => x).SequenceEqual(ids.OrderBy(x => x)),
             $"RULE store units: 19 units ({string.Join(" ", ids)}), ids new, a type for each spec");
-        Check(SectionCatalogue.All.Length == SectionCatalogue.Round11.Length + 19 + WornUnits.Specs.Length && SectionCatalogue.Round11.Length == 17 && SectionCatalogue.All.Take(17).SequenceEqual(SectionCatalogue.Round11),
-            "RULE store units: the catalogue is round 11's seventeen, unchanged and first, then the nineteen, then the worn units");
+        Check(SectionCatalogue.All.Length == SectionCatalogue.Round11.Length + 19 + WornUnits.Specs.Length + 1 && SectionCatalogue.All.Last().Id == SectionCatalogue.Pigeonholes && SectionCatalogue.Round11.Length == 17 && SectionCatalogue.All.Take(17).SequenceEqual(SectionCatalogue.Round11),
+            "RULE store units: the catalogue is round 11's seventeen, unchanged and first, then the nineteen, then the worn units, then the pigeonholes");
         Check(StoreUnits.Types.All(t => !UnitTypes.All.Contains(t) && UnitTypes.Get(t.Id) == t && UnitTypes.IsCabinet(t.Id) && StoreUnits.IsArrange(t.Arrange)),
             "RULE store units: found by id, cabinets, never in the bay planner's catalogue (the switch off is round 10's plan), each with its own arrangement");
         UnitSpec G(string id) => SectionCatalogue.Get(id);

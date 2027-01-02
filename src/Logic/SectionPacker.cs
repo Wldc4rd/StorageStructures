@@ -86,14 +86,14 @@ namespace StorageStructures.Logic
             return all.NotShownKinds < q.NotShownKinds ? all : q;
         }
 
-        static SectionPlan Pack(SectionGrid grid, List<PackKind> kinds, int modelsPerSlot, int cap, SectionPlan previous, MiddleUse middle, int fromDensity, HashSet<string> oneMore = null)
+        static SectionPlan Pack(SectionGrid grid, List<PackKind> kinds, int modelsPerSlot, int cap, SectionPlan previous, MiddleUse middle, int fromDensity, HashSet<string> oneMore = null, HashSet<string> dense = null)
         {
             modelsPerSlot = Math.Max(1, Math.Min(4, modelsPerSlot));
             var plan = new SectionPlan { Grid = grid, ModelsPerSlot = modelsPerSlot, Cap = Math.Max(0, cap), Density = 1, Middle = middle };
             if (grid == null) return plan;
             var fits = new Dictionary<string, List<CabinetFit.Box>>(StringComparer.Ordinal);   // cabinets already worked out: the same ones are asked for again and again
             var all = (kinds ?? new List<PackKind>()).Where(k => k != null && k.Key != null).ToList();   // FillCells orders the kinds; no order of the input matters
-            var groups = Groups(all, previous, plan);
+            var groups = Groups(all, previous, plan, dense);
             var generic = groups.FirstOrDefault(g => g.Id == GenericGroup);
             var gs = SectionCatalogue.Get(SectionCatalogue.Generic);
 
@@ -336,7 +336,7 @@ namespace StorageStructures.Logic
 
             // Cells, group by group; the generic group last, over every generic shelf and strip board, taking also the OVERFLOW: the
             // kinds a group's units could not house (more kinds than cells), which show on a generic shelf rather than being counted.
-            int modelsLeft = plan.Cap;
+            int modelsLeft = plan.Cap, owed = all.Count(k => k.HasModel);   // owed: the kinds that have no copy yet
             var overflow = new List<PackKind>();
             foreach (var g in groups.OrderBy(g => g.Id == GenericGroup ? 1 : 0).ThenBy(g => g.Id, StringComparer.Ordinal))
             {
@@ -346,12 +346,49 @@ namespace StorageStructures.Logic
                 sg.Cells = cells.Count;
                 var kindsHere = g.Id == GenericGroup ? g.Kinds.Concat(overflow).OrderBy(k => k.Key, StringComparer.Ordinal).ToList() : g.Kinds;
                 if (g.Id == GenericGroup) { sg.Kinds = kindsHere.Count; sg.Stacks = kindsHere.Sum(k => k.Stacks); }
-                var left = FillCells(kindsHere, g.Spec, cells, density, modelsPerSlot, ref modelsLeft, sg, plan, g.Id != GenericGroup);
+                if (dense != null && g.Id == GenericGroup) kindsHere = Holes(plan, g, kindsHere, ref cells, sg, density, modelsPerSlot, ref modelsLeft, ref owed);
+                var left = FillCells(kindsHere, g.Spec, cells, density, modelsPerSlot, ref modelsLeft, ref owed, sg, plan, g.Id != GenericGroup);
                 if (g.Id != GenericGroup) { overflow.AddRange(left); sg.Overflow = left.Count; sg.Kinds -= left.Count; sg.NotShown = 0; }
                 plan.Groups.Add(sg);
             }
             foreach (var u in plan.Units) u.Signature = SectionPlan.Signature(u);
             return plan;
+        }
+
+        // EVERYTHING IS SHOWN. A building so full that the usual plan leaves a kind without a place gets DENSE cabinets, as few as show every kind: a plain shelf of four places gives way to
+        // PIGEONHOLES, twelve on the same metre, the shelves inside first, side by side along a rack. Small goods go into the holes, like beside like (GoodsSort); what is big or worn keeps the
+        // plain shelves that are left. Where all the plain shelves together do not reach, racks that hold few kinds for their room give way too (Dense), the emptiest first.
+        static List<PackKind> Holes(SectionPlan plan, Group g, List<PackKind> kinds, ref List<(PlacedUnit u, int cell)> cells, SectionGroup sg, int density, int modelsPerSlot, ref int modelsLeft, ref int owed)
+        {
+            var spec = SectionCatalogue.Get(SectionCatalogue.Pigeonholes); int want = kinds.Count(k => k.HasModel), gain = spec.Cells - g.Spec.Cells;
+            int n = (Math.Max(0, want - cells.Count) + gain - 1) / gain; if (n == 0) return kinds;
+            var give = g.Units.Where(u => !u.Strip).OrderBy(u => plan.Grid.Runs[u.Run].Outside ? 1 : 0).ThenBy(u => u.Run).ThenBy(u => u.Col).ThenBy(u => u.Row).Take(n).ToList(); var holes = new List<(PlacedUnit u, int cell)>(); int o = 0;
+            foreach (var u in give)
+            {
+                var h = NewUnit(spec, o++, u.Run, u.Col, u.Row, plan.Grid, SectionCatalogue.Pigeonholes); plan.Units[plan.Units.IndexOf(u)] = h; g.Units.Remove(u);
+                for (int c = 0; c < h.CellCount(spec); c++) holes.Add((h, c));
+            }
+            cells = cells.Where(c => !give.Contains(c.u)).ToList();
+            var small = new HashSet<PackKind>(kinds.Where(k => k.HasModel).OrderBy(GoodsSort.HoleRank).ThenBy(k => k.Key, StringComparer.Ordinal).Take(holes.Count));
+            var hg = new SectionGroup { Id = spec.Id, SpecId = spec.Id, Kinds = small.Count, Stacks = small.Sum(k => k.Stacks), Units = give.Count, Cells = holes.Count }; plan.Groups.Add(hg);
+            FillCells(small.ToList(), spec, holes, density, modelsPerSlot, ref modelsLeft, ref owed, hg, plan, false);
+            sg.Cells = cells.Count; sg.Units = g.Units.Count; var rest = kinds.Where(k => !small.Contains(k)).ToList(); sg.Kinds = rest.Count; sg.Stacks = rest.Sum(k => k.Stacks); return rest;
+        }
+        // The dense plan: as Holes says, giving up as few racks as it takes. `previous` = the plan before this one; its racks stay where they stand as in any sort.
+        public static SectionPlan Dense(SectionGrid grid, List<PackKind> kinds, int modelsPerSlot, int cap, SectionPlan previous = null)
+        {
+            var plainly = new HashSet<string>(StringComparer.Ordinal); SectionPlan best = null; int per = SectionCatalogue.Get(SectionCatalogue.Pigeonholes).Cells;
+            while (true)
+            {
+                var p = Pack(grid, kinds, modelsPerSlot, cap, previous, MiddleUse.Any, 1, null, plainly);
+                if (best == null || p.NotShownKinds < best.NotShownKinds) best = p;
+                int lack = p.NotShownKinds - p.NoModel; if (lack <= 0) return p;
+                var racks = p.Units.Where(u => !u.Strip && u.SpecId != SectionCatalogue.Generic && u.SpecId != SectionCatalogue.Pigeonholes).GroupBy(u => u.SpecId)
+                    .Select(x => (id: x.Key, area: x.Sum(u => u.Wide * u.Tall), held: x.SelectMany(u => u.Cells).Select(c => c.Key).Distinct().Count())).Select(x => (x.id, x.area, gain: per * x.area - x.held)).Where(x => x.gain > 0)
+                    .OrderByDescending(x => x.gain / (float)x.area).ThenBy(x => x.area).ThenBy(x => x.id, StringComparer.Ordinal).ToList();
+                if (racks.Count == 0) return best;
+                foreach (var x in racks) { if (lack <= 0) break; plainly.Add(x.id); lack -= x.gain; }
+            }
         }
 
         // Whether a plan has a family (cribs and bins aside) with goods under a lean-to although at least as many places are free inside: then a sort is of use (ResortClock).
@@ -522,7 +559,7 @@ namespace StorageStructures.Logic
         // would need fewer than half the units (AltKeep), so one deposit that tips a family over the small-family line does not swap its
         // food boards for larder shelves (every one of its units moved). The choice is recorded in `into`.
         public const int AltKeep = 2, MostStretches = 12;
-        static List<Group> Groups(List<PackKind> kinds, SectionPlan previous, SectionPlan into)
+        static List<Group> Groups(List<PackKind> kinds, SectionPlan previous, SectionPlan into, HashSet<string> plainly = null)
         {
             var by = new SortedDictionary<string, Group>(StringComparer.Ordinal);
             foreach (var k in kinds)
@@ -546,6 +583,7 @@ namespace StorageStructures.Logic
                     }
                     if (into != null) into.AltChoice[g.Id] = spec;
                 }
+                if (plainly != null && plainly.Contains(spec)) spec = SectionCatalogue.Generic;   // a dense plan gave this unit up
                 string id = spec == SectionCatalogue.Generic ? GenericGroup : spec;
                 if (!merged.TryGetValue(id, out var m)) merged[id] = m = new Group { Id = id, SpecId = spec, Spec = SectionCatalogue.Get(spec) };
                 m.Kinds.AddRange(g.Kinds); m.Stacks += g.Stacks;
@@ -811,7 +849,7 @@ namespace StorageStructures.Logic
         // Kinds over cells: the most plentiful first when kinds outnumber cells (each at least one cell), the rest of the cells by
         // stacks (largest remainders first, ties by name); the kinds in name order over the cells in unit order. A kind that gets no
         // cell, or no model under the cap, is counted NotShown in its group and its display section.
-        static List<PackKind> FillCells(List<PackKind> kinds, UnitSpec spec, List<(PlacedUnit u, int cell)> cells, int density, int modelsPerSlot, ref int modelsLeft, SectionGroup sg, SectionPlan plan, bool overflowToGeneric)
+        static List<PackKind> FillCells(List<PackKind> kinds, UnitSpec spec, List<(PlacedUnit u, int cell)> cells, int density, int modelsPerSlot, ref int modelsLeft, ref int owed, SectionGroup sg, SectionPlan plan, bool overflowToGeneric)
         {
             var t = UnitTypes.Get(spec.Draw);
             var withModel = kinds.Where(k => k.HasModel).ToList();
@@ -820,9 +858,10 @@ namespace StorageStructures.Logic
             var per = Share(shown, cells.Count);
             foreach (var k in shown) per[k.Key] = Math.Min(per[k.Key], Math.Max(1, k.Stacks));   // no place without a stack: such places stood empty between the goods while things lay on the top boards
             // The plain shelves hold what has no cabinet: like beside like there (GoodsSort), by name inside a sort.
-            var ordered = (spec.Id == SectionCatalogue.Generic ? shown.OrderBy(GoodsSort.Rank) : shown.OrderBy(k => 0)).ThenBy(k => k.Key, StringComparer.Ordinal).ToList();
+            bool plain = spec.Id == SectionCatalogue.Generic || spec.Id == SectionCatalogue.Pigeonholes;
+            var ordered = (plain ? shown.OrderBy(GoodsSort.Rank) : shown.OrderBy(k => 0)).ThenBy(k => k.Key, StringComparer.Ordinal).ToList();
             // The same places as ever, but taken along the boards of a rack, not metre by metre: a sort that filled a metre's two boards had another sort beside it on both.
-            if (spec.Id == SectionCatalogue.Generic) cells = GoodsSort.Along(cells.Take(per.Values.Sum()).ToList(), t.CellsPerLevel);
+            if (plain) cells = GoodsSort.Along(cells.Take(per.Values.Sum()).ToList(), t.CellsPerLevel);
             int modelsFull = UnitTypes.FullOf(t, modelsPerSlot);
             int ci = 0; var placed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var k in ordered)
@@ -833,9 +872,12 @@ namespace StorageStructures.Logic
                     int stacks = k.Stacks / n + (c < k.Stacks % n ? 1 : 0);
                     if (stacks <= 0) continue;
                     int models = UnitTypes.CopiesOf(t, stacks, density, modelsFull, k.Fullness, k.Prefab, UnitsIn(k.Units, stacks, k.Stacks), k.Worn);
-                    if (models > modelsLeft) models = modelsLeft;
+                    // THE CAP IS SHARED OUT: one copy of every kind first, more copies of a kind only from what is over. (The first racks took two and three copies a kind until the cap was
+                    // reached, and the kinds after them were left out though their places stood free: 120 copies, 80 places, 32 kinds not shown in a shed.)
+                    bool first = c == 0; int may = first ? Math.Max(modelsLeft - (owed - 1), Math.Min(1, modelsLeft)) : modelsLeft - owed;
+                    if (models > may) { models = may; plan.Tight = true; }
                     if (models <= 0) break;
-                    modelsLeft -= models;
+                    modelsLeft -= models; if (first) owed--;   // counted when it has its copy: a kind its own rack had none for is asked again on the plain shelves
                     var (u, cell) = cells[ci];
                     u.Cells.Add(new SectionCell { Cell = cell, Key = k.Key, Prefab = k.Prefab, SectionId = k.SectionId, Variant = k.Variant, Models = models, Stacks = stacks, Room = stacks });
                     sg.Models += models; placed.Add(k.Key);

@@ -55,6 +55,9 @@ namespace StorageStructures.Logic
             return type == "Consumable" ? "prepared food" : "other";
         }
         public static int Rank(string sort) { int i = Array.IndexOf(Order, sort); return i < 0 ? Order.Length : i; }
+        // What goes into pigeonholes first: small things. What is big by nature, or stands on a plain shelf as a crate with its picture (worn and wielded things), last.
+        static readonly string[] big = { "trophies", "wood", "hides and cloth", "ammunition", "tools", "clothing", "headgear", "shields", "weapons" };
+        public static int HoleRank(PackKind k) { string s = Of(k.Type, k.SectionId, k.Prefab); int b = Array.IndexOf(big, s); return k.Worn ? 200 : b >= 0 ? 100 + b : Rank(s); }
         public static int Rank(PackKind k) => Rank(Of(k.Type, k.SectionId, k.Prefab));
 
         // Places in the order a person walks along them: rack by rack (the first used first), from the lowest board up, along each board.

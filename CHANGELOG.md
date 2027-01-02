@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.34
+A display update. Update the server and every player together. Buildings from 0.9.32 load as they are; nothing about how items are stored has changed.
+
+- **A full building shows every kind of item it holds.** Until now a full shed could leave a third of them out, even while places on its shelves stood empty.
+- **Pigeonholes.** When a building is too full for its usual racks, some plain shelves become cabinets with twelve small places a metre, each with a different kind of item in it. Small goods go in there, like beside like. Weapons, tools and other big things stay on the racks and shelves, or stand there as a small crate with their picture.
+- A building that is not that full keeps the look it had.
+- Every kind gets one item on display before any kind gets a second one. So in a full shed a kind may show one piece where it showed two or three.
+- In a shed, stored wood lies on the beams under the roof, close to the ridge, above your head.
+- The line "N kinds inside are not on display" stays, for a building that still cannot show everything.
+- No setting was added or changed.
+- Known limits: when a building fills up, some of its racks move at the next re-sort. Just after new goods come in, the line about kinds not on display can show until the next re-sort. In a full shed the pigeonhole cabinets stand beside the door, so from the doorway it can look emptier than it is. Some dark items are hard to tell apart in a pigeonhole; point at one to read its name. The limits of 0.9.32 stay, except the first.
+
 ## 0.9.32
 A display update. Update the server and every player together. Buildings from 0.9.24 load as they are; nothing about how items are stored has changed. After the update a building is laid out afresh once.
 

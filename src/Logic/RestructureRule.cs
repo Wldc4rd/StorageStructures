@@ -28,7 +28,7 @@ namespace StorageStructures.Logic
         // Returns a NEW plan (prev is not written); its Fresh is false.
         public static SectionPlan Patch(SectionPlan prev, List<PackKind> kinds, int modelsPerSlot, int cap)
         {
-            var plan = new SectionPlan { Grid = prev.Grid, ModelsPerSlot = prev.ModelsPerSlot, Cap = prev.Cap, Density = prev.Density, Fresh = false, Variant = prev.Variant, Middle = prev.Middle, StoreUnitsGuarded = prev.StoreUnitsGuarded };
+            var plan = new SectionPlan { Grid = prev.Grid, ModelsPerSlot = prev.ModelsPerSlot, Cap = prev.Cap, Density = prev.Density, Fresh = false, Variant = prev.Variant, Middle = prev.Middle, StoreUnitsGuarded = prev.StoreUnitsGuarded, Tight = prev.Tight };
             // Copies: the stacks left over after the housed cells are counted down below, and the caller's kinds are not written.
             var byKey = (kinds ?? new List<PackKind>()).Where(k => k != null && k.Key != null).GroupBy(k => k.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => { var k = g.First(); return new PackKind { Key = k.Key, Prefab = k.Prefab, SectionId = k.SectionId, Cabinet = k.Cabinet, Variant = k.Variant, Stacks = k.Stacks, Fullness = k.Fullness, HasModel = k.HasModel, Worn = k.Worn, Units = k.Units }; }, StringComparer.Ordinal);
@@ -66,6 +66,7 @@ namespace StorageStructures.Logic
                 {
                     int stacks = inUnits / n + (i < inUnits % n ? 1 : 0);
                     int models = UnitTypes.CopiesOf(t, Math.Max(1, stacks), plan.Density, modelsFull, k.Fullness, k.Prefab, SectionPacker.UnitsIn(k.Units, stacks, all), k.Worn);
+                    if (prev.Tight) models = Math.Min(models, cells[i].c.Models);   // the sort shared out the cap: a building loaded again does not show more copies than it did
                     cells[i].c.Stacks = Math.Max(1, stacks); cells[i].c.Models = Math.Max(1, models);
                     modelsLeft -= cells[i].c.Models;
                 }
@@ -86,11 +87,10 @@ namespace StorageStructures.Logic
             }
             // New kinds and the overflow: the first free generic cells in grid order (units in plan order are grid order).
             var free = new List<(PlacedUnit u, int cell)>();
-            var gs = SectionCatalogue.Get(SectionCatalogue.Generic);
-            foreach (var u in plan.Units.Where(u => u.SpecId == SectionCatalogue.Generic))
+            foreach (var u in plan.Units.Where(u => u.SpecId == SectionCatalogue.Generic || u.SpecId == SectionCatalogue.Pigeonholes))
             {
                 var used = new HashSet<int>(u.Cells.Select(c => c.Cell));
-                for (int c = 0; c < u.CellCount(gs); c++) if (!used.Contains(c)) free.Add((u, c));
+                for (int c = 0; c < u.CellCount(SectionCatalogue.Get(u.SpecId)); c++) if (!used.Contains(c)) free.Add((u, c));
             }
             var spoken = new HashSet<(PlacedUnit, int)>();
             foreach (var k in byKey.Values) if (k.HasModel && k.Stacks > 0 && waited.TryGetValue(k.Key, out var w)) spoken.Add((w.unit, w.cell));
@@ -99,12 +99,14 @@ namespace StorageStructures.Logic
             foreach (var k in byKey.Values.Where(k => k.HasModel && k.Stacks > 0).OrderBy(k => k.Key, StringComparer.Ordinal))
             {
                 bool same = waited.TryGetValue(k.Key, out var at);   // it already waits somewhere: it stays there
-                if ((!same && fi >= free.Count) || modelsLeft <= 0) { plan.SectionNotShown.TryGetValue(k.SectionId ?? "", out int v); plan.SectionNotShown[k.SectionId ?? ""] = v + 1; continue; }
+                if ((!same && fi >= free.Count) || modelsLeft <= 0) { if (housed.ContainsKey(k.Key)) { plan.Crowded = true; continue; } plan.SectionNotShown.TryGetValue(k.SectionId ?? "", out int v); plan.SectionNotShown[k.SectionId ?? ""] = v + 1; continue; }
                 var (u, cell) = same ? (at.unit, at.cell) : free[fi++];
                 int models = Math.Min(modelsLeft, Math.Max(1, UnitTypes.CopiesOf(UnitTypes.Get(UnitTypes.Shelf), k.Stacks, 1, plan.ModelsPerSlot, k.Fullness, k.Prefab, k.Units, k.Worn)));
                 modelsLeft -= models;
                 u.Cells.Add(new SectionCell { Cell = cell, Key = k.Key, Prefab = k.Prefab, SectionId = k.SectionId, Variant = k.Variant, Models = models, Stacks = k.Stacks, Patched = true });
             }
+            // A kind the game cannot draw is not shown either, after a sort as after this; it waits for nothing (SectionPlan.Waiting).
+            foreach (var k in byKey.Values) if (!k.HasModel) { plan.NoModel++; plan.SectionNotShown.TryGetValue(k.SectionId ?? "", out int v); plan.SectionNotShown[k.SectionId ?? ""] = v + 1; }
             foreach (var u in plan.Units) { u.Cells.Sort((a, b) => a.Cell.CompareTo(b.Cell)); u.Signature = SectionPlan.Signature(u); }
             foreach (var g in prev.Groups) plan.Groups.Add(new SectionGroup { Id = g.Id, SpecId = g.SpecId, Kinds = g.Kinds, Stacks = g.Stacks, Units = g.Units, Cells = g.Cells });
             return plan;

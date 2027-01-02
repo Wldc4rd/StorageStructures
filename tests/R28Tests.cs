@@ -23,6 +23,8 @@ static partial class R28Tests
         if (prev != null && !first) prev = RestructureRule.Patch(prev, prev.Variant == 0 ? worn : prev.Variant == 2 ? plain : with, 1, z.top);
         return SectionPlanBuild.Guarded(prev?.Grid ?? grid, worn, with, plain, 1, z.top, prev);
     }
+    // The kinds as the variant that was chosen saw them (round 30 counts them).
+    public static List<PackKind> KindsOf(List<ItemFacts> items, CabinetMap map, (Size s, float w, float h, float d, int top) z, int variant) => SectionPlanBuild.WornRoutes(variant == 2 ? Plain(items, map, z) : R13Tests.KindsOf(items, map, 1, out _, z), R13Tests.Index(items), SizeOf, variant == 0);
     // The kinds without the store units: the guard's comparison.
     static List<PackKind> Plain(List<ItemFacts> items, CabinetMap map, (Size s, float w, float h, float d, int top) z)
     {
